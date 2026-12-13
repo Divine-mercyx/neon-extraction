@@ -174,12 +174,18 @@ try {
       const stuck = server.bots.filter((b) => b.visited < 2);
       if (stuck.length) sharedProblems.push(`bots that never left their first roof: ${stuck.map((b) => b.slot).join(', ')}`);
       const street = server.bots.reduce((a, b) => a + b.streetTicks, 0) / Math.max(1, server.bots.reduce((a, b) => a + b.ticks, 0));
-      const coh = server.bots.reduce((a, b) => a + b.cohesiveTicks, 0) / Math.max(1, server.bots.reduce((a, b) => a + b.followerTicks, 0));
+      // Cohesion is the bots' job only in squads a bot leads; in a squad with a human the bots follow a scripted
+      // test player that drops off roofs and doesn't wait, so it is reported but not gated.
+      const humanSquads = new Set(server.players.map((p) => p.squad));
+      const cohesion = (bots) => bots.reduce((a, b) => a + b.cohesiveTicks, 0) / Math.max(1, bots.reduce((a, b) => a + b.followerTicks, 0));
+      const coh = cohesion(server.bots.filter((b) => !humanSquads.has(b.squad)));
+      const humanLed = server.bots.filter((b) => humanSquads.has(b.squad));
+      const cohHuman = humanLed.length ? cohesion(humanLed) : NaN;
       if (street > 0.05) sharedProblems.push(`bots spent ${(street * 100).toFixed(1)}% of the time on the street`);
-      if (coh < 0.8) sharedProblems.push(`bot squad cohesion ${(coh * 100).toFixed(1)}%`);
+      if (coh < 0.8) sharedProblems.push(`bot-led squad cohesion ${(coh * 100).toFixed(1)}%`);
       if (server.players.some((p) => p.clipping)) sharedProblems.push('a player is clipping on the server');
-      results.server = { ...server, botStreetPct: Number((street * 100).toFixed(2)), botCohesionPct: Number((coh * 100).toFixed(1)) };
-      console.log(`     server: ${server.humans} humans, ${server.bots.length} bots, bot cohesion ${(coh * 100).toFixed(1)}%, street ${(street * 100).toFixed(1)}%, bot roofs visited ${server.bots.map((b) => b.visited).join(',')}, inputs dropped ${server.players.map((p) => p.dropped).join(',')}`);
+      results.server = { ...server, botStreetPct: Number((street * 100).toFixed(2)), botCohesionPct: Number((coh * 100).toFixed(1)), humanLedCohesionPct: Number((cohHuman * 100).toFixed(1)) };
+      console.log(`     server: ${server.humans} humans, ${server.bots.length} bots, bot-led cohesion ${(coh * 100).toFixed(1)}% (human-led ${(cohHuman * 100).toFixed(1)}%), street ${(street * 100).toFixed(1)}%, bot roofs visited ${server.bots.map((b) => b.visited).join(',')}, inputs dropped ${server.players.map((p) => p.dropped).join(',')}`);
     }
     results.fingerprintTicks = common.length;
     report(sharedProblems.length === 0, 'shared', { fingerprintTicks: common.length, mismatched: mismatched.length }, sharedProblems);

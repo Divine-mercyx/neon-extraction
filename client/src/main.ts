@@ -416,7 +416,7 @@ function autotest(sim: Sim, me: Character, startYaw: number, seed: number) {
   const frames: number[] = [];
   let lastFrame = 0;
   let clips = 0, checks = 0, minFeet = Infinity, grappled = 0, slid = 0, maxAlt = 0;
-  let remoteMin = Infinity, remoteMax = 0, liveSeen = false;
+  let remoteMin = Infinity, remoteMax = 0, liveTick = -1;
   const roofs = new Set<number>();
   let current: InputState = idleInput(startYaw);
   // Aim the grapple at the closest tower facade within reach, preferring the direction of the centre.
@@ -471,7 +471,9 @@ function autotest(sim: Sim, me: Character, startYaw: number, seed: number) {
     },
     remote(count: number, interp: Interpolator, roster: Roster | null) {
       if (roster?.phase !== 'live' || interp.latestTick < 0) return;
-      if (!liveSeen) { liveSeen = true; return; } // first live frame: avatars may still be spawning
+      // Remote operatives are drawn 100 ms in the past, so the first few live frames still show the staging roster.
+      if (liveTick < 0) liveTick = interp.latestTick;
+      if (interp.latestTick < liveTick + 6) return;
       remoteMin = Math.min(remoteMin, count);
       remoteMax = Math.max(remoteMax, count);
     },
