@@ -439,11 +439,23 @@ function autotest(sim: Sim, me: Character, startYaw: number, seed: number) {
     const dx = best.x - eye.x, dy = best.y - eye.y, dz = best.z - eye.z;
     grappleAim = { yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)) };
   };
+  // Run along a clear lane: a spawn point can have roof dressing a few metres straight ahead.
+  let runYaw: number | null = null;
+  const pickLane = () => {
+    for (const off of [0, 0.25, -0.25, 0.5, -0.5, 0.75, -0.75, 1, -1, 1.3, -1.3]) {
+      const yaw = startYaw + off;
+      const dir = { x: -Math.sin(yaw), y: 0, z: -Math.cos(yaw) };
+      const clear = [0.3, 1.0].every((h) => sim.raycast({ x: me.pos.x, y: me.pos.y - FEET_OFFSET + h, z: me.pos.z }, dir, 16, me) === null);
+      if (clear) return yaw;
+    }
+    return startYaw;
+  };
   const script = (t: number): InputState => {
-    const base = { ...idleInput(startYaw), pitch: 0 };
+    runYaw ??= pickLane();
+    const base = { ...idleInput(runYaw), pitch: 0 };
     if (t < 1) return base;
     if (t < 3) return { ...base, forward: 1, sprint: true };
-    if (t < 3.7) return { ...base, forward: 1, sprint: true, slide: true };
+    if (t < 3.7) return { ...base, forward: 1, sprint: true, slide: Math.floor(t * 10) % 2 === 0 }; // tap until a slide starts
     if (t < 3.8) return { ...base, forward: 1, sprint: true, jump: true };
     if (t < 5) return { ...base, forward: 1, sprint: true, jump: Math.floor(t * 3) % 2 === 0 };
     if (t < 5.1) { aimAtTower(); return { ...base, yaw: grappleAim!.yaw, pitch: grappleAim!.pitch, grapple: true }; }
