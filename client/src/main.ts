@@ -258,6 +258,26 @@ function autotest(sim: Sim, me: Character, startYaw: number) {
   const frames: number[] = [];
   let lastFrame = 0;
   let clips = 0, checks = 0, minFeet = Infinity, grappled = 0, slid = 0, maxAlt = 0;
+  // Aim the grapple at the closest tower facade within reach, preferring the direction of the centre.
+  let grappleAim: { yaw: number; pitch: number } | null = null;
+  const aimAtTower = () => {
+    if (grappleAim) return;
+    const eye = { x: me.pos.x, y: me.pos.y - FEET_OFFSET + EYE_HEIGHT, z: me.pos.z };
+    let best: { score: number; x: number; y: number; z: number } | null = null;
+    for (const b of sim.map.buildings) {
+      const x = Math.max(b.cx - b.hx, Math.min(eye.x, b.cx + b.hx));
+      const z = Math.max(b.cz - b.hz, Math.min(eye.z, b.cz + b.hz));
+      const y = Math.min(b.height - 2, eye.y + 6);
+      const d = Math.hypot(x - eye.x, y - eye.y, z - eye.z);
+      if (d < 6 || d > MOVE.grappleRange - 5) continue;
+      const toward = (-(x - eye.x) * Math.sin(startYaw) - (z - eye.z) * Math.cos(startYaw)) / Math.max(1e-6, Math.hypot(x - eye.x, z - eye.z));
+      const score = toward * 2 - d / MOVE.grappleRange;
+      if (!best || score > best.score) best = { score, x, y, z };
+    }
+    if (!best) { grappleAim = { yaw: startYaw, pitch: 0 }; return; }
+    const dx = best.x - eye.x, dy = best.y - eye.y, dz = best.z - eye.z;
+    grappleAim = { yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)) };
+  };
   const script = (t: number): InputState => {
     const base = { ...idleInput(startYaw), pitch: 0 };
     if (t < 1) return base;
@@ -265,8 +285,8 @@ function autotest(sim: Sim, me: Character, startYaw: number) {
     if (t < 4.7) return { ...base, forward: 1, sprint: true, slide: true };
     if (t < 4.8) return { ...base, forward: 1, sprint: true, jump: true };
     if (t < 7) return { ...base, forward: 1, sprint: true, jump: Math.floor(t * 3) % 2 === 0 };
-    if (t < 7.1) return { ...base, forward: 1, pitch: 0.45, grapple: true };
-    if (t < 10) return { ...base, forward: 1, pitch: 0.2 };
+    if (t < 7.1) { aimAtTower(); return { ...base, yaw: grappleAim!.yaw, pitch: grappleAim!.pitch, grapple: true }; }
+    if (t < 10) return { ...base, yaw: grappleAim?.yaw ?? startYaw, forward: 1, pitch: grappleAim?.pitch ?? 0 };
     return { ...base, yaw: startYaw + Math.sin(t) * 1.2, forward: 1, sprint: true, jump: Math.floor(t * 2) % 3 === 0, slide: Math.floor(t * 2) % 5 === 0 };
   };
   const state = {

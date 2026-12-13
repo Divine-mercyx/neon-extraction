@@ -117,7 +117,7 @@ export function buildWorld(map: GameMap, scene: THREE.Scene) {
 
   // Jump pads: steel plate with a glowing ring.
   const padPlate = new THREE.MeshStandardMaterial({ color: 0x20262e, metalness: 0.9, roughness: 0.35 });
-  const padGlow = new THREE.MeshStandardMaterial({ color: 0x001018, emissive: 0x19e6ff, emissiveIntensity: 5 });
+  const padGlow = new THREE.MeshStandardMaterial({ color: 0x001018, emissive: 0x19e6ff, emissiveIntensity: 2.2 });
   for (const p of map.jumpPads) {
     const plate = new THREE.Mesh(new THREE.CylinderGeometry(p.halfX * 1.05, p.halfX * 1.1, 0.08, 32), padPlate);
     plate.position.set(p.center.x, p.center.y + 0.04, p.center.z);
