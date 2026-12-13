@@ -19,6 +19,8 @@ import { buildWorld } from './world';
 const params = new URLSearchParams(location.search);
 const AUTOTEST = params.has('autotest');
 const LOW = params.get('quality') === 'low';
+/** `?render=0`: run the game without drawing frames (headless load-test clients); the last frame is drawn. */
+const NO_RENDER = params.get('render') === '0';
 const MAX_PIXEL_RATIO = LOW ? 0.75 : 1.5;
 const LAG = Number(params.get('lag') ?? 0);
 const JITTER = Number(params.get('jitter') ?? 0);
@@ -253,9 +255,12 @@ async function boot() {
   hud.compass.innerHTML = [...DIRS, ...DIRS, ...DIRS].map((d) => `<span class="${d.length < 3 ? 'c' : ''}">${d}</span>`).join('');
 
   // Snapshots: remote operatives go to the interpolation buffer; our own state reconciles the prediction.
+  let latestMe: { a: number; me: NonNullable<Snapshot['me']> } | null = null;
   net.onSnap = (s) => {
     interp.push(s.t, unpackEntities(s.e));
-    if (s.me) predictor.reconcile(s.a, s.me);
+    // Reconcile once per frame against the newest state: when a slow frame lets several snapshots queue up,
+    // replaying the pending inputs for each of them would only make the next frame slower.
+    if (s.me && (!latestMe || s.a >= latestMe.a)) latestMe = { a: s.a, me: s.me };
   };
 
   let acc = 0;
@@ -278,9 +283,10 @@ async function boot() {
     last = now;
     acc += real;
     let steps = 0;
-    // Normal play drops time after 5 steps so a stall doesn't snowball; the autotest always catches up so its
-    // timeline runs in real time even on a software renderer.
-    const maxSteps = auto ? 240 : 5;
+    // Normal play drops time after 5 steps so a stall doesn't snowball; the autotest catches up to 0.5 s a frame
+    // (as much as the server accepts at once) so its timeline keeps close to real time on a software renderer.
+    if (latestMe) { predictor.reconcile(latestMe.a, latestMe.me); latestMe = null; }
+    const maxSteps = auto ? 30 : 5;
     while (acc >= SIM_DT && steps < maxSteps) {
       prevMe.set(me.pos.x, me.pos.y, me.pos.z);
       const i = auto ? auto.input(simTime) : input.read();
@@ -347,7 +353,7 @@ async function boot() {
     moon.target.position.set(p.x, p.y, p.z);
     if (!LOW) rain.update(real, camera.position);
 
-    composer.render();
+    if (!NO_RENDER || auto?.finished) composer.render();
     scaler.sample(real);
 
     // HUD.

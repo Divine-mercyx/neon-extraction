@@ -141,7 +141,7 @@ try {
     const pages = await Promise.all(clients.map(async (c) => {
       const context = await browser.newContext({ viewport: { width: 480, height: 270 } });
       const errors = [];
-      const page = await openClient(context, `seconds=${MULTI_SECONDS}&quality=low&name=${c.name}&${c.query}`, errors);
+      const page = await openClient(context, `seconds=${MULTI_SECONDS}&quality=low&render=0&name=${c.name}&${c.query}`, errors);
       return { ...c, context, page, errors };
     }));
     await Promise.all(pages.map((p) => waitDone(p.page, MULTI_SECONDS)));
