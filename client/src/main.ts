@@ -441,25 +441,32 @@ function autotest(sim: Sim, me: Character, startYaw: number, seed: number) {
   };
   // Run along a clear lane: a spawn point can have roof dressing a few metres straight ahead.
   let runYaw: number | null = null;
-  const pickLane = () => {
-    for (const off of [0, 0.25, -0.25, 0.5, -0.5, 0.75, -0.75, 1, -1, 1.3, -1.3]) {
-      const yaw = startYaw + off;
+  let slideDone = false;
+  let blockedFor = 0;
+  const pickLane = (from = startYaw) => {
+    for (const off of [0, 0.25, -0.25, 0.5, -0.5, 0.75, -0.75, 1, -1, 1.3, -1.3, 1.8, -1.8, 2.4, -2.4, Math.PI]) {
+      const yaw = from + off;
       const dir = { x: -Math.sin(yaw), y: 0, z: -Math.cos(yaw) };
       const clear = [0.3, 1.0].every((h) => sim.raycast({ x: me.pos.x, y: me.pos.y - FEET_OFFSET + h, z: me.pos.z }, dir, 16, me) === null);
       if (clear) return yaw;
     }
-    return startYaw;
+    return from;
   };
   const script = (t: number): InputState => {
     runYaw ??= pickLane();
     const base = { ...idleInput(runYaw), pitch: 0 };
     if (t < 1) return base;
-    if (t < 3) return { ...base, forward: 1, sprint: true };
-    if (t < 3.7) return { ...base, forward: 1, sprint: true, slide: Math.floor(t * 10) % 2 === 0 }; // tap until a slide starts
-    if (t < 3.8) return { ...base, forward: 1, sprint: true, jump: true };
-    if (t < 5) return { ...base, forward: 1, sprint: true, jump: Math.floor(t * 3) % 2 === 0 };
-    if (t < 5.1) { aimAtTower(); return { ...base, yaw: grappleAim!.yaw, pitch: grappleAim!.pitch, grapple: true }; }
-    if (t < 8) return { ...base, yaw: grappleAim?.yaw ?? startYaw, forward: 1, pitch: grappleAim?.pitch ?? 0 };
+    // Sprint; from 2.5 s tap slide (it is edge-triggered and needs speed on the ground) until one has happened;
+    // after the slide, hop. If something blocks the lane, take another one.
+    if (me.mode === 'slide') slideDone = true;
+    if (lenXZ(me.vel) < 1 && me.grounded) blockedFor += SIM_DT; else blockedFor = 0;
+    if (t > 1.5 && blockedFor > 0.4) { runYaw = pickLane(runYaw + 0.6); blockedFor = 0; }
+    const run = { ...base, yaw: runYaw, forward: 1, sprint: true };
+    if (t < 2.5) return run;
+    if (!slideDone && t < 6) return { ...run, slide: Math.floor(t * 10) % 2 === 0 };
+    if (t < 6.5) return { ...run, jump: Math.floor(t * 3) % 2 === 0 };
+    if (t < 6.6) { aimAtTower(); return { ...base, yaw: grappleAim!.yaw, pitch: grappleAim!.pitch, grapple: true }; }
+    if (t < 9) return { ...base, yaw: grappleAim?.yaw ?? startYaw, forward: 1, pitch: grappleAim?.pitch ?? 0 };
     // Then the bot brain takes the controls and heads for the centre.
     bot ??= new Bot(me, sim, nav, rng(seed + 5), current.yaw);
     return bot.think({ objective: centre, leader: null, mates: [] });
