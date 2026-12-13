@@ -3,3 +3,8 @@ export * from './map';
 export * from './rng';
 export * from './sim';
 export * from './vec';
+export * from './nav';
+export * from './bot';
+export * from './net';
+export * from './match';
+export * from './netclient';

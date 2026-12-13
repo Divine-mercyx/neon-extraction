@@ -34,6 +34,7 @@ export const MOVE = {
   grappleMaxTime: 3,
   grappleCooldown: 1.2,
   grappleReleaseDistance: 2,
+  grappleLift: 1.2, // the pull aims this far above the hook point
   fallRespawnY: -25, // safety net only; tests assert it is never reached
 } as const;
 

@@ -38,8 +38,26 @@ export interface Character {
   respawns: number;
   spawn: Vec3;
   prev: Pick<InputState, 'jump' | 'slide' | 'grapple'>;
-  body: RAPIER_NS.RigidBody;
+  /** Parentless capsule collider; its position is set directly, so each character can be stepped on its own. */
   collider: RAPIER_NS.Collider;
+}
+
+/**
+ * Everything that decides how a character moves next. The server sends this to the owning client, which restores it
+ * and replays its unacknowledged inputs (prediction and reconciliation). Plain numbers, so it survives msgpack/JSON.
+ */
+export interface CharState {
+  pos: Vec3;
+  vel: Vec3;
+  mode: MoveMode;
+  grounded: boolean;
+  slideTime: number;
+  slideCooldown: number;
+  grappleAnchor: Vec3 | null;
+  grappleTime: number;
+  grappleCooldown: number;
+  grappleLocked: boolean;
+  prev: Pick<InputState, 'jump' | 'slide' | 'grapple'>;
 }
 
 /** Rotation quaternion for an axis-aligned rotation. */
@@ -81,12 +99,12 @@ export class Sim {
     this.world.step();
   }
 
-  addCharacter(spawn: Vec3, classId: ClassId = 'enforcer'): Character {
+  addCharacter(spawn: Vec3, classId: ClassId = 'enforcer', id?: number): Character {
+    if (id !== undefined) this.nextId = Math.max(this.nextId, id + 1);
     const R = this.R;
-    const body = this.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(spawn.x, spawn.y, spawn.z));
-    const collider = this.world.createCollider(R.ColliderDesc.capsule(CAPSULE_HALF, CAPSULE_RADIUS).setCollisionGroups(CHARACTER_GROUP), body);
+    const collider = this.world.createCollider(R.ColliderDesc.capsule(CAPSULE_HALF, CAPSULE_RADIUS).setTranslation(spawn.x, spawn.y, spawn.z).setCollisionGroups(CHARACTER_GROUP));
     const c: Character = {
-      id: this.nextId++,
+      id: id ?? this.nextId++,
       classId,
       pos: { ...spawn },
       vel: v3(),
@@ -101,7 +119,6 @@ export class Sim {
       respawns: 0,
       spawn: { ...spawn },
       prev: { jump: false, slide: false, grapple: false },
-      body,
       collider,
     };
     this.characters.push(c);
@@ -110,17 +127,44 @@ export class Sim {
 
   /** Cast a ray against the world, ignoring characters. Returns the hit distance or null. */
   raycast(origin: Vec3, dir: Vec3, max: number, exclude?: Character): number | null {
-    const hit = this.world.castRay(new this.R.Ray(origin, dir), max, true, undefined, WORLD_ONLY_QUERY, exclude?.collider, exclude?.body);
+    const hit = this.world.castRay(new this.R.Ray(origin, dir), max, true, undefined, WORLD_ONLY_QUERY, exclude?.collider);
     return hit ? hit.timeOfImpact : null;
   }
 
-  /** Advance every character by dt with its input, then step the physics world once. */
+  /** Advance every character by dt with its input. */
   step(dt: number, inputs: Map<number, InputState>) {
-    for (const c of this.characters) this.moveCharacter(c, inputs.get(c.id) ?? idleInput(), dt);
-    this.world.step();
+    for (const c of this.characters) this.stepCharacter(c, inputs.get(c.id) ?? idleInput(), dt);
   }
 
-  private moveCharacter(c: Character, input: InputState, dt: number) {
+  removeCharacter(c: Character) {
+    const i = this.characters.indexOf(c);
+    if (i < 0) return;
+    this.characters.splice(i, 1);
+    this.world.removeCollider(c.collider, false);
+  }
+
+  getState(c: Character): CharState {
+    return {
+      pos: { ...c.pos }, vel: { ...c.vel }, mode: c.mode, grounded: c.grounded, slideTime: c.slideTime, slideCooldown: c.slideCooldown,
+      grappleAnchor: c.grappleAnchor ? { ...c.grappleAnchor } : null, grappleTime: c.grappleTime, grappleCooldown: c.grappleCooldown,
+      grappleLocked: c.grappleLocked, prev: { ...c.prev },
+    };
+  }
+
+  setState(c: Character, s: CharState) {
+    c.pos = { ...s.pos }; c.vel = { ...s.vel }; c.mode = s.mode; c.grounded = s.grounded; c.slideTime = s.slideTime;
+    c.slideCooldown = s.slideCooldown; c.grappleAnchor = s.grappleAnchor ? { ...s.grappleAnchor } : null; c.grappleTime = s.grappleTime;
+    c.grappleCooldown = s.grappleCooldown; c.grappleLocked = s.grappleLocked; c.prev = { ...s.prev };
+    c.collider.setTranslation(c.pos);
+  }
+
+  /**
+   * Advance one character by dt. Characters never collide with each other, so each one can be stepped on its own
+   * clock: the server steps a player exactly once per input it receives, and the client replays the same inputs from
+   * the same state and lands on the same result.
+   */
+  stepCharacter(c: Character, input: InputState, dt: number) {
+    c.collider.setTranslation(c.pos);
     const cls = CLASSES[c.classId];
     const pressed = {
       jump: input.jump && !c.prev.jump,
@@ -162,10 +206,13 @@ export class Sim {
         this.releaseGrapple(c, pressed.jump);
         pressed.jump = false;
       } else {
+        // Pull towards a point a little above the hook, so the line lifts you over the lip you hooked.
         const k = Math.min(1, (MOVE.grappleAccel * dt) / MOVE.grapplePullSpeed);
-        c.vel.x += (d.x / dist * MOVE.grapplePullSpeed - c.vel.x) * k;
-        c.vel.y += (d.y / dist * MOVE.grapplePullSpeed - c.vel.y) * k;
-        c.vel.z += (d.z / dist * MOVE.grapplePullSpeed - c.vel.z) * k;
+        const p = v3(d.x, d.y + MOVE.grappleLift, d.z);
+        const pl = Math.hypot(p.x, p.y, p.z);
+        c.vel.x += (p.x / pl * MOVE.grapplePullSpeed - c.vel.x) * k;
+        c.vel.y += (p.y / pl * MOVE.grapplePullSpeed - c.vel.y) * k;
+        c.vel.z += (p.z / pl * MOVE.grapplePullSpeed - c.vel.z) * k;
       }
     }
 
@@ -230,7 +277,7 @@ export class Sim {
     const wasGrounded = c.grounded;
     c.grounded = this.controller.computedGrounded();
     c.pos = { x: c.pos.x + m.x, y: c.pos.y + m.y, z: c.pos.z + m.z };
-    c.body.setNextKinematicTranslation(c.pos);
+    c.collider.setTranslation(c.pos);
 
     // Blocked motion removes the matching velocity, so we don't keep pushing into a wall or ceiling.
     if (Math.abs(desired.x) > 1e-6 && Math.abs(m.x) < Math.abs(desired.x) * 0.9) c.vel.x = m.x / dt;
@@ -238,7 +285,8 @@ export class Sim {
     if (desired.y > 0 && m.y < desired.y * 0.5) c.vel.y = 0;
     if (c.grounded && c.vel.y < 0) c.vel.y = 0;
     if (c.grounded && !wasGrounded && c.mode === 'air') c.mode = 'ground';
-    if (c.mode === 'grapple' && c.grounded && c.grappleAnchor && c.grappleAnchor.y < c.pos.y) this.releaseGrapple(c, false);
+    // Landed next to a hook that is below us: the pull is done. (Brushing a parapet on the way across is not landing.)
+    if (c.mode === 'grapple' && c.grounded && c.grappleAnchor && c.grappleAnchor.y < c.pos.y && Math.hypot(c.grappleAnchor.x - c.pos.x, c.grappleAnchor.z - c.pos.z) < 3) this.releaseGrapple(c, false);
 
     // Pneumatic jump pads.
     if (c.grounded) {
@@ -287,7 +335,7 @@ export class Sim {
     c.mode = 'air';
     c.grappleAnchor = null;
     c.respawns++;
-    c.body.setTranslation(c.pos, true);
+    c.collider.setTranslation(c.pos);
   }
 
   /** True when a slightly shrunken capsule at the character's position overlaps level geometry (a wall-clip). */
@@ -297,7 +345,7 @@ export class Sim {
     this.world.intersectionsWithShape(c.pos, { x: 0, y: 0, z: 0, w: 1 }, shape, (col) => {
       if (col.parent()?.isFixed()) { hit = true; return false; }
       return true;
-    }, undefined, WORLD_ONLY_QUERY, c.collider, c.body);
+    }, undefined, WORLD_ONLY_QUERY, c.collider);
     return hit;
   }
 }

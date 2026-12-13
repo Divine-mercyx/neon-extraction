@@ -1,0 +1,26 @@
+{
+  "name": "@neon/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@colyseus/core": "~0.18.30",
+    "@colyseus/schema": "^4.0.31",
+    "@colyseus/ws-transport": "~0.18.5",
+    "@dimforge/rapier3d-compat": "0.19.3",
+    "@neon/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@colyseus/sdk": "0.18.10",
+    "@types/node": "^22.20.8",
+    "tsx": "^4.23.16",
+    "typescript": "5.9.3",
+    "vitest": "3.2.4"
+  }
+}

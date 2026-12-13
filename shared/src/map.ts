@@ -27,6 +27,8 @@ export type LandmarkId = 'helipad-atrium' | 'server-spire' | 'skybridge-plaza';
 export interface Landmark { id: LandmarkId; name: string; top: Vec3 }
 export interface Building { cx: number; cz: number; hx: number; hz: number; height: number; col: number; row: number }
 export interface Spawn { squad: SquadId; points: Vec3[]; yaw: number }
+/** A walkway between two roofs (indices into `buildings`), with a standing point on each roof at its ends. */
+export interface Walkway { a: number; b: number; atA: Vec3; atB: Vec3 }
 
 export interface GameMap {
   seed: number;
@@ -36,6 +38,7 @@ export interface GameMap {
   signs: NeonSign[];
   landmarks: Landmark[];
   spawns: Spawn[];
+  walkways: Walkway[];
 }
 
 export const GRID = 9;
@@ -78,6 +81,7 @@ export function generateMap(seed = 1337): GameMap {
   const buildings: Building[] = [];
   const jumpPads: JumpPad[] = [];
   const signs: NeonSign[] = [];
+  const walkways: Walkway[] = [];
 
   // Street level and the outer boundary, so nothing can fall forever or leave the arena.
   boxes.push({ kind: 'street', center: v3(0, -0.5, 0), half: v3(MAP_HALF, 0.5, MAP_HALF) });
@@ -135,6 +139,9 @@ export function generateMap(seed = 1337): GameMap {
         const center = alongX ? v3(midAlong, midY, a.cz) : v3(a.cx, midY, midAlong);
         const half = alongX ? v3(length / 2, WALKWAY_T / 2, WALKWAY_W / 2) : v3(WALKWAY_W / 2, WALKWAY_T / 2, length / 2);
         boxes.push({ kind: 'bridge', center, half, rot: alongX ? { axis: 'z', angle } : { axis: 'x', angle: -angle } });
+        const inA = alongX ? v3(a.cx + a.hx - 2.5, a.height, a.cz) : v3(a.cx, a.height, a.cz + a.hz - 2.5);
+        const inB = alongX ? v3(b.cx - b.hx + 2.5, b.height, a.cz) : v3(a.cx, b.height, b.cz - b.hz + 2.5);
+        walkways.push({ a: buildings.indexOf(a), b: buildings.indexOf(b), atA: inA, atB: inB });
         open(a, alongX ? '+x' : '+z');
         open(b, alongX ? '-x' : '-z');
       }
@@ -238,5 +245,5 @@ export function generateMap(seed = 1337): GameMap {
     jumpPads.push({ center: v3(x, 0, z), halfX: 1.5, halfZ: 1.5, power: 34 });
   }
 
-  return { seed, boxes, buildings, jumpPads, signs, landmarks, spawns };
+  return { seed, boxes, buildings, jumpPads, signs, landmarks, spawns, walkways };
 }
