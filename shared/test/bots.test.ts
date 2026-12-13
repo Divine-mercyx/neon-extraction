@@ -54,6 +54,35 @@ describe('navigation graph', () => {
   });
 });
 
+describe('recovery', () => {
+  it('a bot that falls to the street climbs back onto the roofs from anywhere', () => {
+    const map = generateMap(1337);
+    const sim = new Sim(RAPIER, map);
+    const nav = new NavGraph(map);
+    const centre = map.buildings.findIndex((b) => b.col === 4 && b.row === 4);
+    const r = rng(7);
+    const failures: string[] = [];
+    let tried = 0;
+    while (tried < 24) {
+      const p = { x: r.range(-180, 180), y: 0, z: r.range(-180, 180) };
+      const inside = map.buildings.some((b) => Math.abs(p.x - b.cx) < b.hx + 1.5 && Math.abs(p.z - b.cz) < b.hz + 1.5);
+      if (inside || nav.nodeAt({ ...p, y: 1 }) !== nav.street || !nav.isFree(p, 1)) continue;
+      tried++;
+      const c = sim.addCharacter({ x: p.x, y: FEET_OFFSET + 0.05, z: p.z });
+      const bot = new Bot(c, sim, nav, rng(tried));
+      let t = 0;
+      for (; t < 60 * 30; t++) {
+        sim.stepCharacter(c, bot.think({ objective: centre, leader: null, mates: [] }), 1 / 60);
+        const n = nav.nodeAt(c.pos);
+        if (n >= 0 && n !== nav.street && c.grounded) break;
+      }
+      if (t === 60 * 30) failures.push(`from ${p.x.toFixed(0)},${p.z.toFixed(0)}: ${JSON.stringify(bot.debug())} at ${c.pos.x.toFixed(1)},${c.pos.y.toFixed(1)},${c.pos.z.toFixed(1)}`);
+      sim.removeCharacter(c);
+    }
+    expect(failures).toEqual([]);
+  }, 120_000);
+});
+
 describe('12-bot matches', () => {
   for (const seed of [1337, 42, 9001]) {
     it(`seed ${seed}: two minutes of four bot squads`, () => {

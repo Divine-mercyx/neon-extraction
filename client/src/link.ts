@@ -93,14 +93,26 @@ export async function connectOffline(seed: number, opts: JoinOptions, h: LinkHan
  * a real WebSocket. Used to check prediction under bad connections.
  */
 export function withLag(lagMs: number, jitterMs: number) {
-  let lastUp = 0;
-  let lastDown = 0;
-  const delay = (last: number) => Math.max(last, performance.now() + lagMs / 2 + Math.random() * (jitterMs / 2));
-  const later = (fn: () => void, up: boolean) => {
-    const at = delay(up ? lastUp : lastDown);
-    if (up) lastUp = at; else lastDown = at;
-    setTimeout(fn, at - performance.now());
+  // One ordered queue per direction (a WebSocket never reorders); separate timers could fire out of order when
+  // two deadlines are within a millisecond, which the server rightly treats as a gap in the input sequence.
+  const channel = () => {
+    const q: { at: number; fn: () => void }[] = [];
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const pump = () => {
+      timer = null;
+      const now = performance.now();
+      while (q.length > 0 && q[0]!.at <= now) q.shift()!.fn();
+      if (q.length > 0) timer = setTimeout(pump, Math.max(0, q[0]!.at - now));
+    };
+    return (fn: () => void) => {
+      const last = q.length > 0 ? q[q.length - 1]!.at : 0;
+      q.push({ at: Math.max(last, performance.now() + lagMs / 2 + Math.random() * (jitterMs / 2)), fn });
+      if (timer === null) timer = setTimeout(pump, Math.max(0, q[0]!.at - performance.now()));
+    };
   };
+  const up = channel();
+  const down = channel();
+  const later = (fn: () => void, isUp: boolean) => (isUp ? up : down)(fn);
   return {
     handlers(h: LinkHandlers): LinkHandlers {
       return {

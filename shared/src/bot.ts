@@ -133,7 +133,8 @@ export class Bot {
       if (behind === 0) this.waitSince = -1;
       else if (this.waitSince < 0) this.waitSince = this.time;
       const waited = this.waitSince < 0 ? 0 : this.time - this.waitSince;
-      const onRoof = this.nav.nodeAt(c.pos) >= 0;
+      const here = this.nav.nodeAt(c.pos);
+      const onRoof = here >= 0 && here !== this.nav.street;
       if (behind > 0 && waited < 8 && onRoof) scores.wait = 0.55 + 0.05 * behind;
       if (waited > 14) this.waitSince = this.time;
       this.squadSpread = Math.max(0, ...ctx.mates.map((m) => dist(m.pos, c.pos)));
@@ -164,7 +165,22 @@ export class Bot {
 
   private replan(target: number) {
     this.planTarget = target;
-    const p = this.nav.path(this.lastNode, target, (e) => this.penalties.get(e) ?? 0);
+    // The street is one node, so walking along it costs nothing in the graph: charge the distance to a climb's
+    // start, or a bot that fell would walk the street to the objective's facade instead of climbing the nearest one.
+    // Bots walk to a link's start in a straight line, so from the street only climbs in plain sight are cheap.
+    const c = this.c;
+    const onStreet = this.lastNode === this.nav.street;
+    const p = this.nav.path(this.lastNode, target, (e) => {
+      let extra = this.penalties.get(e) ?? 0;
+      if (onStreet && e.from === this.nav.street) {
+        const d = Math.hypot(e.start.x - c.pos.x, e.start.z - c.pos.z);
+        extra += d;
+        const eye = v3(c.pos.x, c.pos.y, c.pos.z);
+        const dir = v3((e.start.x - c.pos.x) / (d || 1), 0, (e.start.z - c.pos.z) / (d || 1));
+        if (d > 1 && this.sim.raycast(eye, dir, d, c) !== null) extra += 1000;
+      }
+      return extra;
+    });
     this.plan = p ?? [];
     this.setPhase('approach');
   }

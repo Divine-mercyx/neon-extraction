@@ -56,7 +56,7 @@ class ResolutionScaler {
 }
 
 declare global {
-  interface Window { __neon?: { ready: boolean; done: boolean; stats?: Record<string, unknown>; error?: string } }
+  interface Window { __neon?: { ready: boolean; done: boolean; stats?: Record<string, unknown>; trace?: unknown[]; error?: string } }
 }
 window.__neon = { ready: false, done: false };
 
@@ -305,7 +305,11 @@ async function boot() {
     }
     maxUnacked = Math.max(maxUnacked, predictor.unacked);
     pingT += real;
-    if (pingT > 1) { pingT = 0; link.ping(performance.now()); }
+    if (pingT > 1) {
+      pingT = 0;
+      link.ping(performance.now());
+      if (auto) (window.__neon!.trace ??= []).push([Math.round(simTime), predictor.unacked, predictor.lastAck, Math.round(net.pingMs), fpsFrames, auto.debug()]);
+    }
     if (net.roster && net.roster !== rosterSeen) { rosterSeen = net.roster; syncRoster(net.roster); }
     predictor.decay(real);
     const alpha = acc / SIM_DT;
@@ -451,6 +455,7 @@ function autotest(sim: Sim, me: Character, startYaw: number, seed: number) {
   const state = {
     finished: false,
     reported: false,
+    debug: () => ({ pos: [Math.round(me.pos.x), Math.round(me.pos.y), Math.round(me.pos.z)], mode: me.mode, bot: bot?.debug() ?? null }),
     input(t: number) { current = script(t); return current; },
     view: () => ({ yaw: current.yaw, pitch: Math.min(0.15, current.pitch) - 0.12 }),
     check(t: number) {
