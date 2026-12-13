@@ -1,0 +1,110 @@
+import * as THREE from 'three';
+
+import { FEET_OFFSET, lenXZ, type Character, type SquadId } from '@neon/shared';
+
+/**
+ * A stand-in operative built from shaped primitives: armoured torso, helmet with a glowing visor, jointed legs
+ * and arms, a rifle and a squad-coloured shoulder light. Milestone 4 replaces this with rigged .glb models.
+ */
+
+export const SQUAD_COLORS: Record<SquadId, number> = { alpha: 0x19e6ff, bravo: 0xff2bd6, charlie: 0xffd23f, delta: 0x39ff88 };
+
+export class Avatar {
+  readonly root = new THREE.Group();
+  private readonly body = new THREE.Group();
+  private readonly legs: THREE.Object3D[] = [];
+  private readonly arms: THREE.Object3D[] = [];
+  private readonly rope: THREE.Line;
+  private phase = 0;
+  private lean = 0;
+
+  constructor(squad: SquadId) {
+    const armour = new THREE.MeshStandardMaterial({ color: 0x1c2129, roughness: 0.55, metalness: 0.6 });
+    const cloth = new THREE.MeshStandardMaterial({ color: 0x2a2f38, roughness: 0.9 });
+    const accent = new THREE.MeshStandardMaterial({ color: 0x050505, emissive: SQUAD_COLORS[squad], emissiveIntensity: 4 });
+    const gun = new THREE.MeshStandardMaterial({ color: 0x15181d, roughness: 0.35, metalness: 0.9 });
+
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.42, 6, 12), armour);
+    torso.position.y = 1.18;
+    torso.scale.set(1.15, 1, 0.8);
+    const vest = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.4, 0.34), cloth);
+    vest.position.set(0, 1.2, 0.02);
+    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.42, 0.18), armour);
+    pack.position.set(0, 1.22, 0.26);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 20, 16), armour);
+    head.position.y = 1.62;
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.06, 0.1), accent);
+    visor.position.set(0, 1.64, -0.12);
+    const shoulderLight = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, 0.12), accent);
+    shoulderLight.position.set(0.24, 1.42, 0);
+    this.body.add(torso, vest, pack, head, visor, shoulderLight);
+
+    for (const side of [-1, 1]) {
+      const hip = new THREE.Group();
+      hip.position.set(0.11 * side, 0.88, 0);
+      const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.36, 4, 10), cloth);
+      thigh.position.y = -0.22;
+      const shin = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.36, 4, 10), armour);
+      shin.position.y = -0.62;
+      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.09, 0.26), armour);
+      boot.position.set(0, -0.84, -0.04);
+      hip.add(thigh, shin, boot);
+      this.legs.push(hip);
+      this.body.add(hip);
+
+      const shoulder = new THREE.Group();
+      shoulder.position.set(0.3 * side, 1.4, 0);
+      const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.42, 4, 10), cloth);
+      arm.position.y = -0.24;
+      shoulder.add(arm);
+      shoulder.rotation.x = -0.9;
+      this.arms.push(shoulder);
+      this.body.add(shoulder);
+    }
+
+    const rifle = new THREE.Group();
+    const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.12, 0.5), gun);
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.38, 10), gun);
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.z = -0.42;
+    const sight = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, 0.08), accent);
+    sight.position.set(0, 0.09, -0.05);
+    rifle.add(receiver, barrel, sight);
+    rifle.position.set(0.18, 1.25, -0.32);
+    this.body.add(rifle);
+
+    this.body.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    this.root.add(this.body);
+
+    this.rope = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineBasicMaterial({ color: SQUAD_COLORS[squad] }));
+    this.rope.frustumCulled = false;
+    this.rope.visible = false;
+  }
+
+  get grappleLine() { return this.rope; }
+
+  /** Pose the avatar from the simulated character. `pos` is the interpolated capsule centre. */
+  update(c: Character, pos: THREE.Vector3, yaw: number, dt: number) {
+    this.root.position.set(pos.x, pos.y - FEET_OFFSET, pos.z);
+    this.root.rotation.y = yaw;
+    const speed = lenXZ(c.vel);
+    const moving = c.grounded && c.mode === 'ground' && speed > 0.3;
+    this.phase += dt * (moving ? speed * 1.9 : 0);
+    const swing = moving ? Math.min(0.9, speed * 0.12) : 0;
+    const air = !c.grounded && c.mode !== 'grapple';
+    this.legs[0]!.rotation.x = air ? -0.5 : Math.sin(this.phase) * swing;
+    this.legs[1]!.rotation.x = air ? 0.3 : -Math.sin(this.phase) * swing;
+    const targetLean = c.mode === 'slide' ? -0.9 : c.mode === 'grapple' ? -0.25 : 0;
+    this.lean += (targetLean - this.lean) * Math.min(1, dt * 10);
+    this.body.rotation.x = this.lean;
+    this.body.position.y = c.mode === 'slide' ? -0.45 : moving ? Math.abs(Math.sin(this.phase)) * 0.04 : 0;
+    this.arms[0]!.rotation.x = c.mode === 'grapple' ? -2.6 : -0.9;
+
+    if (c.mode === 'grapple' && c.grappleAnchor) {
+      const a = c.grappleAnchor;
+      const hand = new THREE.Vector3(-0.3, 1.6, 0).applyEuler(this.root.rotation).add(this.root.position);
+      (this.rope.geometry as THREE.BufferGeometry).setFromPoints([hand, new THREE.Vector3(a.x, a.y, a.z)]);
+      this.rope.visible = true;
+    } else this.rope.visible = false;
+  }
+}

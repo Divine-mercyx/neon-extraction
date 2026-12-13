@@ -1,0 +1,5 @@
+node_modules/
+dist/
+*.log
+client/e2e/out/
+.DS_Store

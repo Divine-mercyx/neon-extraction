@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Neon Extraction</title>
+    <link rel="stylesheet" href="/src/hud.css" />
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+    <div id="hud">
+      <div class="panel tl"><span id="squad">ALPHA</span> · <span id="class">ENFORCER</span></div>
+      <div class="panel compass"><div id="compass-strip"></div><div class="compass-mark"></div></div>
+      <div class="panel bl">
+        <div class="row"><span class="k">SPD</span><span id="speed">0.0</span><span class="u">m/s</span></div>
+        <div class="row"><span class="k">MOV</span><span id="mode">GROUND</span></div>
+        <div class="row"><span class="k">ALT</span><span id="alt">0</span><span class="u">m</span></div>
+      </div>
+      <div class="panel br">
+        <div class="ability"><svg viewBox="0 0 36 36"><circle class="track" cx="18" cy="18" r="15" /><circle id="grapple-ring" class="fill" cx="18" cy="18" r="15" /></svg><span>GRAPPLE<br /><small>E / RMB</small></span></div>
+      </div>
+      <div class="crosshair"><i></i><i></i><i></i><i></i></div>
+      <div class="panel fps" id="fps">-- FPS</div>
+    </div>
+    <div id="start">
+      <div class="card">
+        <h1>NEON EXTRACTION</h1>
+        <p class="sub">Milestone 1 · movement sandbox</p>
+        <ul>
+          <li><b>WASD</b> move · <b>Mouse</b> look</li>
+          <li><b>Shift</b> sprint · <b>C / Ctrl</b> slide while sprinting</li>
+          <li><b>Space</b> jump · jump at a ledge to mantle</li>
+          <li><b>E / Q / Right mouse</b> grapple (press again or jump to let go)</li>
+          <li>Glowing rings are jump pads</li>
+        </ul>
+        <p class="go" id="go">Loading…</p>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

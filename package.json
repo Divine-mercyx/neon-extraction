@@ -1,0 +1,14 @@
+{
+  "name": "neon-extraction",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm --filter @neon/client dev",
+    "build": "pnpm --filter @neon/client build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "verify": "pnpm test && pnpm build && pnpm --filter @neon/client e2e"
+  },
+  "engines": { "node": ">=20" },
+  "packageManager": "pnpm@10.28.0"
+}
