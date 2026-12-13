@@ -40,6 +40,8 @@ interface Slot {
   tokens: number;
   lastInput: InputState;
   dropped: number;
+  /** Inputs actually simulated (dropped ones excluded). */
+  applied: number;
 }
 
 interface SquadBrain { objective: number; until: number }
@@ -68,7 +70,7 @@ export class Match {
     let i = 0;
     for (const squad of SQUADS) {
       for (let k = 0; k < 3; k++) {
-        this.slots.push({ index: i++, squad, squadIndex: k, classId: SLOT_CLASSES[k]!, occupant: 'empty', name: '', char: null, bot: null, queue: [], nextSeq: 0, lastSeq: -1, tokens: 0, lastInput: idleInput(), dropped: 0 });
+        this.slots.push({ index: i++, squad, squadIndex: k, classId: SLOT_CLASSES[k]!, occupant: 'empty', name: '', char: null, bot: null, queue: [], nextSeq: 0, lastSeq: -1, tokens: 0, lastInput: idleInput(), dropped: 0, applied: 0 });
       }
     }
     // Objectives for M2 are the three central landmarks and the roofs around them (the vault lands on one in M3).
@@ -127,13 +129,19 @@ export class Match {
     const s = this.slots[index];
     if (!s || s.occupant !== 'human' || typeof firstSeq !== 'number' || !Number.isInteger(firstSeq) || !Array.isArray(packed)) return;
     let expected = s.lastSeq + 1 + s.queue.length;
-    for (let k = 0; k < packed.length && k < MAX_QUEUE; k++) {
+    for (let k = 0; k < packed.length && k < 600; k++) {
       const seq = firstSeq + k;
       if (seq < expected) continue; // already have it
       if (seq > expected) break; // a gap (WebSocket is ordered and reliable, so this means a bad client)
       const i = unpackInput(packed[k]);
       if (!i) break;
-      if (s.queue.length >= MAX_QUEUE) { s.dropped++; break; }
+      if (s.queue.length >= MAX_QUEUE) {
+        // A client that stalled and is catching up: skip its oldest inputs (they count as applied, so the sequence
+        // stays whole). Its next snapshot carries the true state and prediction corrects to it.
+        s.queue.shift();
+        s.lastSeq++;
+        s.dropped++;
+      }
       s.queue.push(i);
       expected++;
     }
@@ -153,6 +161,7 @@ export class Match {
         this.sim.stepCharacter(s.char, i, SIM_DT);
         s.lastInput = i;
         s.lastSeq++;
+        s.applied++;
       }
       s.tokens -= n;
     }

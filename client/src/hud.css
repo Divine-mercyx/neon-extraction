@@ -46,4 +46,11 @@ html, body { margin: 0; height: 100%; background: #05070c; overflow: hidden; col
 #start .sub { margin: 4px 0 18px; color: var(--dim); font-size: 12px; letter-spacing: 0.2em; text-transform: uppercase; }
 #start ul { margin: 0 0 18px; padding-left: 18px; line-height: 1.9; font-size: 13px; }
 #start .go { margin: 0; color: var(--text); font-weight: 700; letter-spacing: 0.2em; }
-@media (max-width: 640px) { .compass { display: none; } #hud { font-size: 11px; } }
+#roster { margin-top: 6px; display: grid; gap: 2px; font-size: 10px; font-weight: 400; letter-spacing: 0.04em; text-transform: none; }
+#roster .sq { display: flex; gap: 6px; align-items: baseline; white-space: nowrap; }
+#roster .sq b { width: 52px; font-size: 10px; letter-spacing: 0.1em; }
+#roster .sq-alpha b { color: #19e6ff; } #roster .sq-bravo b { color: #ff2bd6; } #roster .sq-charlie b { color: #ffd23f; } #roster .sq-delta b { color: #39ff88; }
+#roster .human { color: var(--text); } #roster .bot { color: var(--dim); }
+.phase { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); padding: 6px 14px; border: 1px solid var(--edge); border-radius: 6px; background: var(--glass); backdrop-filter: blur(8px); color: var(--accent); font-weight: 700; letter-spacing: 0.25em; }
+.phase.hidden { display: none; }
+@media (max-width: 640px) { .compass { display: none; } #hud { font-size: 11px; } #roster { display: none; } }

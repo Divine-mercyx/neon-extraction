@@ -2,27 +2,65 @@
 
 A browser-native, third-person cyberpunk PvPvE extraction shooter: four squads of three on rain-soaked
 rooftops, a crashed corporate data vault, and a race to extract. Built with Three.js, Rapier and
-(from Milestone 2) Colyseus, following the *Neon Extraction Master GDD & Technical Specification v2.0*.
+Colyseus, following the *Neon Extraction Master GDD & Technical Specification v2.0*.
 
 ## Status
 
 | Milestone | Scope | State |
 |---|---|---|
 | 1. Core & physics | Monorepo, procedural rooftop arena, PBR materials, Rapier character controller with sprint, slide, jump, mantle, grapple and jump pads | **Done** |
-| 2. Netcode & bots | Colyseus rooms, 4-squad assignment, client-side prediction, utility-AI squad pathfinding | Next |
-| 3. Combat & event | 3 classes, 5 weapons, hitscan/projectile ballistics, Data Vault event, turrets, drones, mech, containment grid, extraction | Planned |
+| 2. Netcode & bots | Colyseus rooms, 4-squad assignment, client-side prediction, utility-AI squad pathfinding | **Done** |
+| 3. Combat & event | 3 classes, 5 weapons, hitscan/projectile ballistics, Data Vault event, turrets, drones, mech, containment grid, extraction | Next |
 | 4. Realism & UI | Rigged .glb models, SSAO, HRTF audio, full HUD, localStorage progression and save codes | Planned |
 
 ## Run it
 
 ```bash
 pnpm install
-pnpm dev            # http://localhost:5173
+pnpm dev            # game server on ws://localhost:2567 and the client on http://localhost:5173
 ```
+
+Open the client in up to twelve tabs or machines to fill the squads; after 10 seconds of staging every empty slot is
+filled by an AI operative. If no server answers, the client plays offline: the same match logic and bots run in
+the page. URL options: `?server=ws://host:2567` (or `VITE_SERVER_URL` at build time), `?offline`,
+`?name=…&squad=alpha|bravo|charlie|delta&class=enforcer|netrunner|ghost`, `?quality=low`,
+`?lag=150&jitter=50` (simulate a bad connection).
 
 Controls: **WASD** move · **mouse** look · **Shift** sprint · **C / Ctrl** slide (while sprinting) ·
 **Space** jump (at a ledge: mantle) · **E / Q / right mouse** grapple, press again or jump to let go.
 Glowing rings are pneumatic jump pads; the ones in the streets launch you back onto the roofs.
+
+## Netcode
+
+- **Authoritative server** (`server/`, Colyseus 0.18): one room per match, 12 seats. The rules are the shared
+  `Match` class, so the room only moves messages.
+- **Squads**: four squads of three. Players are grouped (strangers fill one squad before the next) unless they ask
+  for a squad. Staging lasts 10 seconds (or until 12 players are in); then every free seat gets a bot. A player
+  joining a live match takes over a bot's operative, and a bot takes over when a player leaves.
+- **Inputs**: the client sends one input per 60 Hz step, numbered. The server applies each exactly once, in order,
+  at most 60 per second per player with a 0.5 s allowance for jitter, so sending faster gains nothing.
+- **Snapshots** at 30 Hz, per player: every operative packed into integers (cm, mrad), plus the player's own full
+  movement state and the number of the last input applied.
+- **Prediction and reconciliation**: the client moves its operative immediately, then on each snapshot restores the
+  server state and replays the inputs the server has not applied yet. Operatives never collide with each other, so
+  each can be stepped on its own clock and the replay reproduces the prediction exactly; any real difference is
+  blended out over about 0.2 s (snapped if over 4 m).
+- **Other operatives** are drawn 100 ms in the past, interpolated between snapshots.
+
+## Bots
+
+Bots press the same buttons as players (an input per 60 Hz step) and so move under exactly the same physics and
+cooldowns. Navigation uses a graph of roofs and the street with four kinds of link: walkways, grapples to a
+neighbouring parapet (jump, then fire at the top of the jump), climbs from the street (grapple to a parapet) and
+drops. A small utility tree picks each bot's state four times a second:
+
+- **advance** to the squad objective (leader) or the leader's roof (followers),
+- **regroup** when more than 20 m from the leader,
+- **wait** (leader) while a squadmate trails by more than 20 m, for up to 8 s at a time,
+- **hold** around the objective or the leader.
+
+A human in a squad becomes its leader and the bots follow them. Cover & suppress, ability synergy and escort
+behaviour arrive with combat in Milestone 3.
 
 ## Layout
 
@@ -31,13 +69,20 @@ shared/   TypeScript simulation shared by client, server and bots
   src/constants.ts   movement, class and map constants
   src/map.ts         deterministic procedural arena (seeded): 81 towers, walkways, parapets, cover, pads, signs
   src/sim.ts         Rapier world + kinematic character controller (sprint, slide, jump, mantle, grapple, pads)
-  test/              map, movement and fuzz tests
+  src/match.ts       the authoritative match: squads, staging, bot backfill, input queues, snapshots
+  src/net.ts         wire protocol (inputs, snapshots, roster)
+  src/netclient.ts   prediction/reconciliation and remote interpolation
+  src/nav.ts         navigation graph (walkway, grapple, climb and drop links)
+  src/bot.ts         utility-AI operative
+  test/              map, movement, fuzz, match/netcode and bot tests
+server/   Colyseus server: one MatchRoom per match
 client/   Three.js renderer, input, camera, HUD
+  src/link.ts        online (Colyseus) and offline (in-page match) connections, simulated lag
   src/world.ts       map → merged meshes with world-scale UVs, neon signs, pads, lights, skyline
   src/textures.ts    procedural PBR texture sets (albedo, normal, roughness, emissive)
   src/avatar.ts      stand-in operative (replaced by rigged .glb in Milestone 4)
   src/main.ts        renderer, post-processing, fixed-step loop, camera, HUD, autotest
-  e2e/run.mjs        browser verification at 1080p, 1440p and laptop size
+  e2e/run.mjs        browser verification against the real server: 3 viewports, then 4 clients in one match
 ```
 
 The movement code lives in `shared/` so the client (prediction), the server (authority) and bots run exactly the
@@ -57,8 +102,8 @@ same rules.
 
 ```bash
 pnpm typecheck
-pnpm test                               # shared: map, movement and fuzz tests
-pnpm build && pnpm --filter @neon/client e2e   # browser autotest + screenshots in client/e2e/out
+pnpm test                               # shared + server tests
+pnpm build && pnpm --filter @neon/client e2e   # browser runs against the server + screenshots in client/e2e/out
 ```
 
 - **Movement tests** check walk/sprint/slide speeds, jump height, mantling onto a planter, falling onto the street,
@@ -67,9 +112,20 @@ pnpm build && pnpm --filter @neon/client e2e   # browser autotest + screenshots 
   minutes on three seeds. Every operative is checked for wall-clipping 12 times a second; none may clip, fall
   below the street, trigger the fall respawn, or leave the arena. A control test proves the clipping check fires
   when a capsule is placed inside a wall.
-- **Browser autotest** (`?autotest`): the player sprints, slides, jumps, mantles and grapples toward the centre while
-  the other eleven operatives move at random; it records frame times and clipping, checks for console errors and
-  HUD overlap, and saves a screenshot per viewport.
+- **Netcode tests**: a client and the match exchange messages through a simulated network (30–250 ms latency with
+  jitter) for 40 seconds of random sprinting, sliding, jumping and grappling; the prediction must never need a
+  correction and must end exactly on the server's position. Other tests cover malformed input, repeats, the input
+  rate cap, flood recovery, squad assignment, staging, bot backfill and takeover.
+- **Bot tests**: every walkway, grapple and climb link on the map is driven by a bot and must arrive without
+  clipping; three two-minute matches of 12 bots must have no clipping or falls, under 3% of time on the street,
+  every bot crossing at least three roofs and followers within 20 m of their leader over 85% of the time.
+- **Server test**: four real Colyseus clients join one room: same seed, squads as requested, 8 bots after staging,
+  every input acknowledged in order, identical snapshots for all, bot takeover when a player leaves.
+- **Browser runs** (`?autotest`, against the real server): the player sprints, slides, jumps and grapples, then the
+  bot AI drives it across the roofs to the centre. Three viewports with screenshots, then four browsers at once in
+  one match (one with 150 ± 50 ms of simulated lag): each must see the other 11 operatives at about 30 Hz, the
+  roster must be 4 humans + 8 bots, prediction corrections must stay under 1 m, every client must have received
+  identical world state at the same server ticks, and the server's bots must not clip, fall or stall.
 
 **FPS:** the autotest reports FPS but only enforces it with `MIN_FPS=60` (for example
 `MIN_FPS=60 GPU=1 pnpm --filter @neon/client e2e` on a machine with a GPU). Headless CI renders on the CPU

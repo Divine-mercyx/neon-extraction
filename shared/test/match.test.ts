@@ -79,8 +79,21 @@ describe('match: inputs', () => {
       seq += 6;
       m.update();
     }
-    // 2 s at 60 Hz plus the 0.5 s bank: never more than 150 applied.
-    expect(m.snapshot(s).a + 1).toBeLessThanOrEqual(150);
+    // 2 s at 60 Hz plus the 0.5 s bank: never more than 150 simulated, and the excess is dropped.
+    expect(m.slots[s]!.applied).toBeLessThanOrEqual(150);
+    expect(m.slots[s]!.dropped).toBeGreaterThan(150);
+  });
+
+  it('a client that floods after a stall loses its oldest inputs, not the rest of the match', () => {
+    const m = new Match(RAPIER, { stagingSeconds: 10 });
+    const s = m.join()!;
+    const fwd = packInput({ ...idleInput(), forward: 1 });
+    m.input(s, 0, Array.from({ length: 200 }, () => fwd));
+    for (let t = 0; t < 40; t++) m.update();
+    m.input(s, 200, [fwd, fwd]);
+    for (let t = 0; t < 5; t++) m.update();
+    expect(m.snapshot(s).a).toBe(201);
+    expect(m.slots[s]!.dropped).toBe(155);
   });
 
   it('snapshots pack every character and the player state', () => {

@@ -11,15 +11,15 @@
   },
   "dependencies": {
     "@colyseus/core": "~0.18.30",
-    "@colyseus/schema": "^4.0.31",
+    "@colyseus/schema": "5.0.53",
     "@colyseus/ws-transport": "~0.18.5",
     "@dimforge/rapier3d-compat": "0.19.3",
-    "@neon/shared": "workspace:*"
+    "@neon/shared": "workspace:*",
+    "tsx": "^4.23.16"
   },
   "devDependencies": {
     "@colyseus/sdk": "0.18.10",
     "@types/node": "^22.20.8",
-    "tsx": "^4.23.16",
     "typescript": "5.9.3",
     "vitest": "3.2.4"
   }

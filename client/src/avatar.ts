@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 
-import { FEET_OFFSET, lenXZ, type Character, type SquadId } from '@neon/shared';
+import { FEET_OFFSET, type MoveMode, type SquadId, type Vec3 } from '@neon/shared';
+
+/** What the avatar needs to pose itself; built from the predicted local player or an interpolated remote one. */
+export interface AvatarPose { speed: number; mode: MoveMode; grounded: boolean; anchor: Vec3 | null }
 
 /**
  * A stand-in operative built from shaped primitives: armoured torso, helmet with a glowing visor, jointed legs
@@ -17,6 +20,10 @@ export class Avatar {
   private readonly rope: THREE.Line;
   private phase = 0;
   private lean = 0;
+
+  dispose(scene: THREE.Object3D) {
+    scene.remove(this.root, this.rope);
+  }
 
   constructor(squad: SquadId) {
     const armour = new THREE.MeshStandardMaterial({ color: 0x1c2129, roughness: 0.55, metalness: 0.6 });
@@ -83,11 +90,11 @@ export class Avatar {
 
   get grappleLine() { return this.rope; }
 
-  /** Pose the avatar from the simulated character. `pos` is the interpolated capsule centre. */
-  update(c: Character, pos: THREE.Vector3, yaw: number, dt: number) {
+  /** Pose the avatar. `pos` is the capsule centre to draw at. */
+  update(c: AvatarPose, pos: THREE.Vector3, yaw: number, dt: number) {
     this.root.position.set(pos.x, pos.y - FEET_OFFSET, pos.z);
     this.root.rotation.y = yaw;
-    const speed = lenXZ(c.vel);
+    const speed = c.speed;
     const moving = c.grounded && c.mode === 'ground' && speed > 0.3;
     this.phase += dt * (moving ? speed * 1.9 : 0);
     const swing = moving ? Math.min(0.9, speed * 0.12) : 0;
@@ -100,8 +107,8 @@ export class Avatar {
     this.body.position.y = c.mode === 'slide' ? -0.45 : moving ? Math.abs(Math.sin(this.phase)) * 0.04 : 0;
     this.arms[0]!.rotation.x = c.mode === 'grapple' ? -2.6 : -0.9;
 
-    if (c.mode === 'grapple' && c.grappleAnchor) {
-      const a = c.grappleAnchor;
+    if (c.mode === 'grapple' && c.anchor) {
+      const a = c.anchor;
       const hand = new THREE.Vector3(-0.3, 1.6, 0).applyEuler(this.root.rotation).add(this.root.position);
       (this.rope.geometry as THREE.BufferGeometry).setFromPoints([hand, new THREE.Vector3(a.x, a.y, a.z)]);
       this.rope.visible = true;

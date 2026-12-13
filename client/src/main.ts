@@ -5,17 +5,23 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 
-import { aimDir, EYE_HEIGHT, FEET_OFFSET, generateMap, idleInput, lenXZ, MOVE, rng, Sim, TICK_RATE, type Character, type ClassId, type InputState, type SquadId } from '@neon/shared';
+import {
+  aimDir, Bot, CLASSES, EYE_HEIGHT, FEET_OFFSET, generateMap, idleInput, Interpolator, lenXZ, MOVE, NavGraph, packInput, Predictor, rng, Sim, SIM_DT,
+  SQUADS, unpackEntities, type Character, type ClassId, type EntityState, type InputState, type PackedInput, type Roster, type Snapshot, type SquadId, type Welcome,
+} from '@neon/shared';
 
 import { Avatar } from './avatar';
 import { Input } from './input';
+import { connectOffline, connectOnline, serverUrl, withLag, type GameLink, type LinkHandlers } from './link';
 import { Rain } from './rain';
 import { buildWorld } from './world';
 
 const params = new URLSearchParams(location.search);
 const AUTOTEST = params.has('autotest');
-const SEED = Number(params.get('seed') ?? 1337);
-const MAX_PIXEL_RATIO = 1.5;
+const LOW = params.get('quality') === 'low';
+const MAX_PIXEL_RATIO = LOW ? 0.75 : 1.5;
+const LAG = Number(params.get('lag') ?? 0);
+const JITTER = Number(params.get('jitter') ?? 0);
 
 /**
  * Dynamic resolution: if frames take longer than the 60 FPS budget for a second, render fewer pixels (down to
@@ -32,7 +38,7 @@ class ResolutionScaler {
     if (this.t < 1) return;
     const ms = (this.t / this.frames) * 1000;
     const before = this.scale;
-    if (ms > 18.5) this.scale = Math.max(0.5, this.scale - 0.1);
+    if (ms > 18.5) this.scale = Math.max(LOW ? 0.4 : 0.5, this.scale - 0.1);
     else if (ms < 13 && this.scale < 1) this.scale = Math.min(1, this.scale + 0.05);
     if (this.scale !== before) {
       const pr = Math.min(devicePixelRatio, MAX_PIXEL_RATIO) * this.scale;
@@ -48,14 +54,100 @@ class ResolutionScaler {
 }
 
 declare global {
-  interface Window { __neon?: { ready: boolean; done: boolean; stats?: Record<string, number>; error?: string } }
+  interface Window { __neon?: { ready: boolean; done: boolean; stats?: Record<string, unknown>; error?: string } }
 }
 window.__neon = { ready: false, done: false };
 
+const status = (text: string) => { document.getElementById('go')!.textContent = text; };
+
+/** Everything that arrives from the match, gathered before and after the world is built. */
+class NetState {
+  welcome: Welcome | null = null;
+  roster: Roster | null = null;
+  firstSnap: Snapshot | null = null;
+  onSnap: ((s: Snapshot) => void) | null = null;
+  pingMs = 0;
+  pingSamples: number[] = [];
+  serverStats: unknown = null;
+  snaps = 0;
+  firstSnapAt = 0;
+  lastSnapAt = 0;
+  readonly fingerprints: Record<number, string> = {};
+  private ready: (() => void) | null = null;
+  readonly started = new Promise<void>((r) => { this.ready = r; });
+
+  handlers(): LinkHandlers {
+    return {
+      welcome: (w) => { this.welcome = w; },
+      roster: (r) => { this.roster = r; },
+      snap: (s) => {
+        this.snaps++;
+        const now = performance.now();
+        if (!this.firstSnapAt) this.firstSnapAt = now;
+        this.lastSnapAt = now;
+        // A cheap fingerprint of what the server said at some ticks, so the multi-client test can check that every
+        // client received the same world.
+        if (s.t % 90 === 0) this.fingerprints[s.t] = fingerprint(s.e);
+        if (this.onSnap) this.onSnap(s);
+        else if (this.welcome && s.me && !this.firstSnap) { this.firstSnap = s; this.ready?.(); }
+      },
+      pong: (t) => {
+        this.pingMs = performance.now() - t;
+        this.pingSamples.push(this.pingMs);
+      },
+      stats: (s) => { this.serverStats = s; },
+    };
+  }
+}
+
+function fingerprint(e: number[]): string {
+  let h = 2166136261;
+  for (const x of e) { h ^= x & 0xffffffff; h = Math.imul(h, 16777619); }
+  return (h >>> 0).toString(16);
+}
+
+async function connect(net: NetState): Promise<GameLink> {
+  const lag = LAG > 0 || JITTER > 0 ? withLag(LAG, JITTER) : null;
+  const h = lag ? lag.handlers(net.handlers()) : net.handlers();
+  const opts = {
+    name: params.get('name') ?? undefined,
+    squad: (SQUADS as string[]).includes(params.get('squad') ?? '') ? (params.get('squad') as SquadId) : undefined,
+    classId: (params.get('class') ?? '') in CLASSES ? (params.get('class') as ClassId) : undefined,
+  };
+  let link: GameLink;
+  if (params.has('offline')) link = await connectOffline(Number(params.get('seed') ?? 1337), opts, h);
+  else {
+    const url = serverUrl(params);
+    status(`Connecting to ${url}…`);
+    try {
+      link = await connectOnline(url, opts, h);
+    } catch (e) {
+      console.warn(`[neon] ${String(e)}; playing offline against bots`);
+      link = await connectOffline(Number(params.get('seed') ?? 1337), opts, h);
+    }
+  }
+  return lag ? lag.link(link) : link;
+}
+
+interface Actor { charId: number; squad: SquadId; name: string; bot: boolean; avatar: Avatar; lastPos: THREE.Vector3 | null; speed: number }
+
 async function boot() {
   await RAPIER.init();
-  const map = generateMap(SEED);
+  const net = new NetState();
+  const link = await connect(net);
+  status('Joining match…');
+  await net.started;
+  const welcome = net.welcome!;
+  const first = net.firstSnap!;
+
+  // The world comes from the seed: the server and every client build exactly the same city.
+  const map = generateMap(welcome.seed);
   const sim = new Sim(RAPIER, map);
+  const me = sim.addCharacter(first.me!.pos, welcome.classId, welcome.charId);
+  sim.setState(me, first.me!);
+  const predictor = new Predictor(sim, me);
+  const interp = new Interpolator();
+  interp.push(first.t, unpackEntities(first.e));
 
   // Renderer: physically based lighting, ACES filmic tone mapping (applied by the OutputPass), soft shadows.
   const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -65,7 +157,7 @@ async function boot() {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = !LOW;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   const scene = new THREE.Scene();
@@ -88,7 +180,7 @@ async function boot() {
 
   const hemi = new THREE.HemisphereLight(0x2a3a66, 0x0a0a12, 0.6);
   const moon = new THREE.DirectionalLight(0x9fb8ff, 1.1);
-  moon.castShadow = true;
+  moon.castShadow = !LOW;
   moon.shadow.mapSize.set(2048, 2048);
   moon.shadow.camera.left = moon.shadow.camera.bottom = -45;
   moon.shadow.camera.right = moon.shadow.camera.top = 45;
@@ -100,33 +192,38 @@ async function boot() {
 
   buildWorld(map, scene);
   const rain = new Rain();
-  scene.add(rain.mesh);
+  if (!LOW) scene.add(rain.mesh);
 
-  // Operatives: you are Alpha 2; the other eleven stand at their spawns (bots move in Milestone 2, or in autotest).
-  const classes: ClassId[] = ['netrunner', 'enforcer', 'ghost'];
-  const actors: { c: Character; squad: SquadId; avatar: Avatar; prev: THREE.Vector3; yaw: number }[] = [];
-  for (const s of map.spawns) {
-    s.points.forEach((p, i) => {
-      const c = sim.addCharacter(p, classes[i]!);
+  // One avatar per operative in the roster; rebuilt when the roster changes (joins, leaves, bot takeovers).
+  const actors = new Map<number, Actor>();
+  const syncRoster = (r: Roster) => {
+    const ids = new Set<number>();
+    for (const s of r.slots) {
+      if (s.charId === null) continue;
+      ids.add(s.charId);
+      const a = actors.get(s.charId);
+      if (a) { a.name = s.name; a.bot = s.bot; continue; }
       const avatar = new Avatar(s.squad);
       scene.add(avatar.root, avatar.grappleLine);
-      actors.push({ c, squad: s.squad, avatar, prev: new THREE.Vector3(p.x, p.y, p.z), yaw: s.yaw });
-    });
-  }
-  const me = actors[1]!;
+      actors.set(s.charId, { charId: s.charId, squad: s.squad, name: s.name, bot: s.bot, avatar, lastPos: null, speed: 0 });
+    }
+    for (const [id, a] of actors) if (!ids.has(id)) { a.avatar.dispose(scene); actors.delete(id); }
+    renderRoster(r);
+  };
+  let rosterSeen: Roster | null = null;
+
   const input = new Input(canvas);
-  input.yaw = me.yaw;
-  document.getElementById('squad')!.textContent = me.squad.toUpperCase();
-  document.getElementById('class')!.textContent = me.c.classId.toUpperCase();
+  input.yaw = map.spawns.find((s) => s.squad === welcome.squad)!.yaw;
+  document.getElementById('squad')!.textContent = welcome.squad.toUpperCase();
+  document.getElementById('class')!.textContent = welcome.classId.toUpperCase();
+  document.getElementById('net-mode')!.textContent = link.mode === 'online' ? 'ONLINE' : 'OFFLINE · LOCAL BOTS';
 
   const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.1, 1400);
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.85, 0.55, 0.82);
-  composer.addPass(bloom);
+  if (!LOW) composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.85, 0.55, 0.82));
   composer.addPass(new OutputPass());
   const scaler = new ResolutionScaler(renderer, composer);
-  (window as unknown as { __scale?: () => number }).__scale = () => scaler.value;
   addEventListener('resize', () => {
     renderer.setSize(innerWidth, innerHeight);
     composer.setSize(innerWidth, innerHeight);
@@ -135,25 +232,32 @@ async function boot() {
   });
 
   const start = document.getElementById('start')!;
-  document.getElementById('go')!.textContent = AUTOTEST ? 'Autotest running…' : 'Click to deploy';
+  status(AUTOTEST ? 'Autotest running…' : 'Click to deploy');
   if (AUTOTEST) start.classList.add('hidden');
   start.addEventListener('click', () => { start.classList.add('hidden'); void canvas.requestPointerLock(); });
   document.addEventListener('pointerlockchange', () => { if (!input.locked && !AUTOTEST) start.classList.remove('hidden'); });
 
-  const auto = AUTOTEST ? autotest(sim, me.c, map.spawns[0]!.yaw) : null;
+  const auto = AUTOTEST ? autotest(sim, me, map.spawns.find((s) => s.squad === welcome.squad)!.yaw, welcome.seed) : null;
 
   const hud = {
     speed: document.getElementById('speed')!,
     mode: document.getElementById('mode')!,
     alt: document.getElementById('alt')!,
     fps: document.getElementById('fps')!,
+    ping: document.getElementById('ping')!,
+    phase: document.getElementById('phase')!,
     ring: document.getElementById('grapple-ring') as unknown as SVGCircleElement,
     compass: document.getElementById('compass-strip')!,
   };
   const DIRS = ['N', '15', '30', 'NE', '60', '75', 'E', '105', '120', 'SE', '150', '165', 'S', '195', '210', 'SW', '240', '255', 'W', '285', '300', 'NW', '330', '345'];
   hud.compass.innerHTML = [...DIRS, ...DIRS, ...DIRS].map((d) => `<span class="${d.length < 3 ? 'c' : ''}">${d}</span>`).join('');
 
-  const dt = 1 / TICK_RATE;
+  // Snapshots: remote operatives go to the interpolation buffer; our own state reconciles the prediction.
+  net.onSnap = (s) => {
+    interp.push(s.t, unpackEntities(s.e));
+    if (s.me) predictor.reconcile(s.a, s.me);
+  };
+
   let acc = 0;
   let last = performance.now();
   let fpsFrames = 0, fpsT = 0;
@@ -161,6 +265,11 @@ async function boot() {
   let camDist = 3.4;
   const camPos = new THREE.Vector3();
   let fov = 72;
+  let pingT = 0;
+  let maxUnacked = 0;
+  const prevMe = new THREE.Vector3(me.pos.x, me.pos.y, me.pos.z);
+  let batch: PackedInput[] = [];
+  let batchSeq = 0;
 
   window.__neon!.ready = true;
 
@@ -169,49 +278,66 @@ async function boot() {
     last = now;
     acc += real;
     let steps = 0;
-    // Normal play drops time after 5 ticks so a stall doesn't snowball; the autotest always catches up so its
+    // Normal play drops time after 5 steps so a stall doesn't snowball; the autotest always catches up so its
     // timeline runs in real time even on a software renderer.
     const maxSteps = auto ? 240 : 5;
-    while (acc >= dt && steps < maxSteps) {
-      for (const a of actors) a.prev.set(a.c.pos.x, a.c.pos.y, a.c.pos.z);
-      const inputs = new Map<number, InputState>();
-      if (auto) auto.drive(simTime, inputs, actors.map((a) => a.c));
-      else inputs.set(me.c.id, input.read());
-      sim.step(dt, inputs);
+    while (acc >= SIM_DT && steps < maxSteps) {
+      prevMe.set(me.pos.x, me.pos.y, me.pos.z);
+      const i = auto ? auto.input(simTime) : input.read();
+      const seq = predictor.step(i);
+      if (batch.length === 0) batchSeq = seq;
+      batch.push(packInput(i));
       auto?.check(simTime);
-      for (const a of actors) {
-        const i = inputs.get(a.c.id);
-        if (i && (Math.abs(i.forward) > 0 || Math.abs(i.right) > 0 || a === me)) a.yaw = i.yaw;
-      }
-      simTime += dt;
-      acc -= dt;
+      simTime += SIM_DT;
+      acc -= SIM_DT;
       steps++;
     }
     if (steps === maxSteps) acc = 0;
-    const alpha = acc / dt;
-
-    for (const a of actors) {
-      const p = new THREE.Vector3(a.c.pos.x, a.c.pos.y, a.c.pos.z);
-      a.avatar.update(a.c, a.prev.clone().lerp(p, alpha), a.yaw, real);
+    if (batch.length > 0) {
+      link.send({ s: batchSeq, i: batch });
+      batch = [];
     }
+    maxUnacked = Math.max(maxUnacked, predictor.unacked);
+    pingT += real;
+    if (pingT > 1) { pingT = 0; link.ping(performance.now()); }
+    if (net.roster && net.roster !== rosterSeen) { rosterSeen = net.roster; syncRoster(net.roster); }
+    predictor.decay(real);
+    const alpha = acc / SIM_DT;
+
+    // Draw: us at the predicted position (plus any correction being blended out), everyone else interpolated.
+    const remote = interp.sample(real);
+    const p = prevMe.clone().lerp(new THREE.Vector3(me.pos.x, me.pos.y, me.pos.z), alpha).add(new THREE.Vector3(predictor.offset.x, predictor.offset.y, predictor.offset.z));
+    const view = auto ? auto.view() : { yaw: input.yaw, pitch: input.pitch };
+    for (const a of actors.values()) {
+      if (a.charId === me.id) {
+        a.avatar.update({ speed: lenXZ(me.vel), mode: me.mode, grounded: me.grounded, anchor: me.grappleAnchor }, p, view.yaw, real);
+        continue;
+      }
+      const e: EntityState | undefined = remote.get(a.charId);
+      a.avatar.root.visible = !!e;
+      if (!e) continue;
+      const pos = new THREE.Vector3(e.pos.x, e.pos.y, e.pos.z);
+      if (a.lastPos && real > 0) a.speed += (Math.hypot(pos.x - a.lastPos.x, pos.z - a.lastPos.z) / real - a.speed) * Math.min(1, real * 10);
+      a.lastPos = pos;
+      a.avatar.update({ speed: a.speed, mode: e.mode, grounded: e.grounded, anchor: e.anchor }, pos, e.yaw, real);
+    }
+    auto?.remote(remote.size - (remote.has(me.id) ? 1 : 0), interp, net.roster);
 
     // Third-person camera over the right shoulder, pulled in when a wall is behind the player.
-    const view = auto ? auto.view(simTime) : { yaw: input.yaw, pitch: input.pitch };
-    const p = me.prev.clone().lerp(new THREE.Vector3(me.c.pos.x, me.c.pos.y, me.c.pos.z), alpha);
-    const sliding = me.c.mode === 'slide';
+    const sliding = me.mode === 'slide';
     const pivot = new THREE.Vector3(p.x, p.y - FEET_OFFSET + (sliding ? 1.1 : EYE_HEIGHT), p.z);
     const aim = aimDir(view.yaw, view.pitch);
     const right = new THREE.Vector3(Math.cos(view.yaw), 0, -Math.sin(view.yaw));
     const back = new THREE.Vector3(-aim.x, -aim.y, -aim.z);
     const shoulder = pivot.clone().addScaledVector(right, 0.65).add(new THREE.Vector3(0, 0.15, 0));
     const want = 3.4;
-    const hit = sim.raycast(shoulder, back, want + 0.3, me.c);
+    const hit = sim.raycast(shoulder, back, want + 0.3, me);
     const target = hit === null ? want : Math.max(0.4, hit - 0.3);
     camDist += (target - camDist) * Math.min(1, real * (target < camDist ? 30 : 6));
     camPos.copy(shoulder).addScaledVector(back, camDist);
     camera.position.copy(camPos);
     camera.lookAt(shoulder.clone().add(new THREE.Vector3(aim.x, aim.y, aim.z).multiplyScalar(30)));
-    const speed = lenXZ(me.c.vel);
+    const speed = lenXZ(me.vel);
     const wantFov = 72 + Math.min(12, Math.max(0, speed - 5) * 1.6);
     fov += (wantFov - fov) * Math.min(1, real * 6);
     camera.fov = fov;
@@ -219,45 +345,70 @@ async function boot() {
 
     moon.position.set(p.x + 40, p.y + 90, p.z + 25);
     moon.target.position.set(p.x, p.y, p.z);
-    rain.update(real, camera.position);
+    if (!LOW) rain.update(real, camera.position);
 
     composer.render();
     scaler.sample(real);
 
     // HUD.
     hud.speed.textContent = speed.toFixed(1);
-    hud.mode.textContent = me.c.mode.toUpperCase();
-    hud.alt.textContent = Math.max(0, me.c.pos.y - FEET_OFFSET).toFixed(0);
-    const cd = me.c.grappleCooldown / MOVE.grappleCooldown;
+    hud.mode.textContent = me.mode.toUpperCase();
+    hud.alt.textContent = Math.max(0, me.pos.y - FEET_OFFSET).toFixed(0);
+    const cd = me.grappleCooldown / MOVE.grappleCooldown;
     hud.ring.style.strokeDashoffset = String(94.25 * cd);
-    hud.ring.style.stroke = me.c.mode === 'grapple' ? '#ff2bd6' : cd > 0 ? '#5a6b78' : '#19e6ff';
+    hud.ring.style.stroke = me.mode === 'grapple' ? '#ff2bd6' : cd > 0 ? '#5a6b78' : '#19e6ff';
     const deg = ((-view.yaw * 180) / Math.PI % 360 + 360) % 360;
     hud.compass.style.transform = `translateX(${-(deg / 15) * 30 - 24 * 30 - 15}px)`;
+    const r = net.roster;
+    hud.phase.textContent = !r ? '' : r.phase === 'staging' ? `DEPLOYING IN ${Math.ceil(r.stagingLeft)}` : '';
+    hud.phase.classList.toggle('hidden', !r || r.phase !== 'staging');
     fpsFrames++;
     fpsT += real;
     if (fpsT >= 0.5) {
       hud.fps.textContent = `${Math.round(fpsFrames / fpsT)} FPS`;
+      hud.ping.textContent = link.mode === 'online' ? `${Math.round(net.pingMs)} ms` : 'local';
       fpsFrames = 0;
       fpsT = 0;
     }
     auto?.frame(now);
-    if (!auto?.finished) requestAnimationFrame(frame);
+    if (auto?.finished && !auto.reported) {
+      auto.reported = true;
+      void auto.report({ predictor, interp, net, link, maxUnacked, scaler });
+    }
+    requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
 }
 
+/** Squad list: your squad first, humans and [AI] operatives marked. */
+function renderRoster(r: Roster) {
+  const el = document.getElementById('roster')!;
+  const rows = SQUADS.map((sq) => {
+    const members = r.slots.filter((s) => s.squad === sq && s.charId !== null);
+    const names = members.map((s) => `<span class="${s.bot ? 'bot' : 'human'}">${escapeHtml(s.name)}</span>`).join('');
+    return `<div class="sq sq-${sq}"><b>${sq.toUpperCase()}</b>${names || '<span class="bot">—</span>'}</div>`;
+  });
+  el.innerHTML = rows.join('');
+}
+
+const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
 /**
- * Scripted run for the automated verification: the player sprints, slides, jumps, mantles and grapples toward the
- * centre while the other eleven operatives move with random inputs. Every tick checks every operative for
- * wall-clipping and falls; frame times are recorded after a short warm-up.
+ * Scripted run for the automated verification. The player sprints, slides, jumps and grapples, then the shared bot
+ * AI drives our own operative across the roofs to the centre, so prediction and reconciliation are exercised on
+ * every kind of move, against the live server. Every step checks for wall-clipping and falls.
  */
-function autotest(sim: Sim, me: Character, startYaw: number) {
-  const r = rng(77);
-  const plans = new Map<number, { until: number; input: InputState }>();
+function autotest(sim: Sim, me: Character, startYaw: number, seed: number) {
   const seconds = Number(new URLSearchParams(location.search).get('seconds') ?? 14);
+  const nav = new NavGraph(sim.map);
+  const centre = sim.map.buildings.findIndex((b) => b.col === 4 && b.row === 4);
+  let bot: Bot | null = null;
   const frames: number[] = [];
   let lastFrame = 0;
   let clips = 0, checks = 0, minFeet = Infinity, grappled = 0, slid = 0, maxAlt = 0;
+  let remoteMin = Infinity, remoteMax = 0, liveSeen = false;
+  const roofs = new Set<number>();
+  let current: InputState = idleInput(startYaw);
   // Aim the grapple at the closest tower facade within reach, preferring the direction of the centre.
   let grappleAim: { yaw: number; pitch: number } | null = null;
   const aimAtTower = () => {
@@ -281,63 +432,80 @@ function autotest(sim: Sim, me: Character, startYaw: number) {
   const script = (t: number): InputState => {
     const base = { ...idleInput(startYaw), pitch: 0 };
     if (t < 1) return base;
-    if (t < 4) return { ...base, forward: 1, sprint: true };
-    if (t < 4.7) return { ...base, forward: 1, sprint: true, slide: true };
-    if (t < 4.8) return { ...base, forward: 1, sprint: true, jump: true };
-    if (t < 7) return { ...base, forward: 1, sprint: true, jump: Math.floor(t * 3) % 2 === 0 };
-    if (t < 7.1) { aimAtTower(); return { ...base, yaw: grappleAim!.yaw, pitch: grappleAim!.pitch, grapple: true }; }
-    if (t < 10) return { ...base, yaw: grappleAim?.yaw ?? startYaw, forward: 1, pitch: grappleAim?.pitch ?? 0 };
-    return { ...base, yaw: startYaw + Math.sin(t) * 1.2, forward: 1, sprint: true, jump: Math.floor(t * 2) % 3 === 0, slide: Math.floor(t * 2) % 5 === 0 };
+    if (t < 3) return { ...base, forward: 1, sprint: true };
+    if (t < 3.7) return { ...base, forward: 1, sprint: true, slide: true };
+    if (t < 3.8) return { ...base, forward: 1, sprint: true, jump: true };
+    if (t < 5) return { ...base, forward: 1, sprint: true, jump: Math.floor(t * 3) % 2 === 0 };
+    if (t < 5.1) { aimAtTower(); return { ...base, yaw: grappleAim!.yaw, pitch: grappleAim!.pitch, grapple: true }; }
+    if (t < 8) return { ...base, yaw: grappleAim?.yaw ?? startYaw, forward: 1, pitch: grappleAim?.pitch ?? 0 };
+    // Then the bot brain takes the controls and heads for the centre.
+    bot ??= new Bot(me, sim, nav, rng(seed + 5), current.yaw);
+    return bot.think({ objective: centre, leader: null, mates: [] });
   };
   const state = {
     finished: false,
-    view: (t: number) => { const s = script(t); return { yaw: s.yaw, pitch: Math.min(0.15, s.pitch) - 0.12 }; },
-    drive(t: number, inputs: Map<number, InputState>, all: Character[]) {
-      for (const c of all) {
-        if (c === me) { inputs.set(c.id, script(t)); continue; }
-        let p = plans.get(c.id);
-        if (!p || t > p.until) {
-          p = { until: t + r.range(0.5, 2), input: { forward: r.pick([1, 1, 0, -1]), right: r.pick([0, 1, -1]), yaw: r.range(-Math.PI, Math.PI), pitch: r.range(-0.2, 1), sprint: r.chance(0.6), jump: r.chance(0.3), slide: r.chance(0.2), grapple: r.chance(0.25) } };
-          plans.set(c.id, p);
-        }
-        const pulse = Math.floor(t * 4) % 2 === 0;
-        inputs.set(c.id, { ...p.input, jump: p.input.jump && pulse, grapple: p.input.grapple && pulse });
-      }
-    },
+    reported: false,
+    input(t: number) { current = script(t); return current; },
+    view: () => ({ yaw: current.yaw, pitch: Math.min(0.15, current.pitch) - 0.12 }),
     check(t: number) {
-      for (const c of sim.characters) {
-        checks++;
-        if (sim.isClipping(c)) clips++;
-        minFeet = Math.min(minFeet, c.pos.y - FEET_OFFSET);
-      }
+      checks++;
+      if (sim.isClipping(me)) clips++;
+      minFeet = Math.min(minFeet, me.pos.y - FEET_OFFSET);
       if (me.mode === 'grapple') grappled++;
       if (me.mode === 'slide') slid++;
       maxAlt = Math.max(maxAlt, me.pos.y - FEET_OFFSET);
-      if (t >= seconds && !state.finished) {
-        state.finished = true;
-        const warm = frames.slice(Math.min(30, Math.floor(frames.length / 4)));
-        const sorted = [...warm].sort((a, b) => a - b);
-        const mean = warm.reduce((a, b) => a + b, 0) / Math.max(1, warm.length);
-        window.__neon!.stats = {
-          seconds,
-          frames: warm.length,
-          fps: Math.round(1000 / mean),
-          p95FrameMs: Math.round(sorted[Math.floor(sorted.length * 0.95)] ?? 0),
-          checks,
-          clips,
-          respawns: sim.characters.reduce((a, c) => a + c.respawns, 0),
-          minFeet: Number(minFeet.toFixed(3)),
-          playerGrappleTicks: grappled,
-          playerSlideTicks: slid,
-          playerMaxAltitude: Number(maxAlt.toFixed(1)),
-          renderScale: Number(((window as unknown as { __scale?: () => number }).__scale?.() ?? 1).toFixed(2)),
-        };
-        window.__neon!.done = true;
-      }
+      const n = nav.nodeAt(me.pos);
+      if (n >= 0 && n !== nav.street) roofs.add(n);
+      if (t >= seconds) state.finished = true;
+    },
+    remote(count: number, interp: Interpolator, roster: Roster | null) {
+      if (roster?.phase !== 'live' || interp.latestTick < 0) return;
+      if (!liveSeen) { liveSeen = true; return; } // first live frame: avatars may still be spawning
+      remoteMin = Math.min(remoteMin, count);
+      remoteMax = Math.max(remoteMax, count);
     },
     frame(now: number) {
       if (lastFrame) frames.push(now - lastFrame);
       lastFrame = now;
+    },
+    async report(x: { predictor: Predictor; interp: Interpolator; net: NetState; link: GameLink; maxUnacked: number; scaler: ResolutionScaler }) {
+      if (x.link.mode === 'online') {
+        x.link.requestStats();
+        for (let i = 0; i < 40 && !x.net.serverStats; i++) await new Promise((r) => setTimeout(r, 50));
+      }
+      const warm = frames.slice(Math.min(30, Math.floor(frames.length / 4)));
+      const sorted = [...warm].sort((a, b) => a - b);
+      const mean = warm.reduce((a, b) => a + b, 0) / Math.max(1, warm.length);
+      const span = (x.net.lastSnapAt - x.net.firstSnapAt) / 1000;
+      const pings = x.net.pingSamples.slice(2);
+      const roster = x.net.roster;
+      window.__neon!.stats = {
+        seconds,
+        mode: x.link.mode,
+        frames: warm.length,
+        fps: Math.round(1000 / mean),
+        p95FrameMs: Math.round(sorted[Math.floor(sorted.length * 0.95)] ?? 0),
+        renderScale: Number(x.scaler.value.toFixed(2)),
+        checks, clips, respawns: me.respawns, minFeet: Number(minFeet.toFixed(3)),
+        playerGrappleTicks: grappled, playerSlideTicks: slid, playerMaxAltitude: Number(maxAlt.toFixed(1)), roofsVisited: roofs.size,
+        snapshots: x.net.snaps,
+        snapshotRate: Number((x.net.snaps / Math.max(0.001, span)).toFixed(1)),
+        reconciles: x.predictor.reconciles,
+        corrections: x.predictor.corrections,
+        maxCorrection: Number(x.predictor.maxCorrection.toFixed(3)),
+        maxUnacked: x.maxUnacked,
+        interpHoldPct: Number(((100 * x.interp.holds) / Math.max(1, x.interp.frames)).toFixed(1)),
+        remoteMin: Number.isFinite(remoteMin) ? remoteMin : -1,
+        remoteMax,
+        phase: roster?.phase ?? 'none',
+        humans: roster ? roster.slots.filter((s) => !s.bot && s.charId !== null).length : 0,
+        bots: roster ? roster.slots.filter((s) => s.bot).length : 0,
+        pingAvg: pings.length ? Math.round(pings.reduce((a, b) => a + b, 0) / pings.length) : -1,
+        pingMax: pings.length ? Math.round(Math.max(...pings)) : -1,
+        fingerprints: x.net.fingerprints,
+        server: x.net.serverStats,
+      };
+      window.__neon!.done = true;
     },
   };
   return state;
