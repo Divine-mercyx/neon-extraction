@@ -96,10 +96,10 @@ describe('12-bot matches', () => {
       const followers = bots.filter((b) => b.st.followerTicks > 0);
       const cohesion = followers.reduce((a, b) => a + b.st.cohesiveTicks, 0) / followers.reduce((a, b) => a + b.st.followerTicks, 0);
       const street = bots.reduce((a, b) => a + b.st.streetTicks, 0) / bots.reduce((a, b) => a + b.st.ticks, 0);
-      console.log(`seed ${seed}: cohesion ${(cohesion * 100).toFixed(1)}%, street ${(street * 100).toFixed(1)}%, roofs visited ${bots.map((b) => b.st.visited.size).join(',')}, edge failures ${bots.reduce((a, b) => a + b.st.edgeFailures, 0)}`);
+      console.log(`seed ${seed}: cohesion ${(cohesion * 100).toFixed(1)}%, street ${(street * 100).toFixed(1)}%, roofs visited ${bots.map((b) => b.st.visited.size).join(',')}, edge failures ${bots.reduce((a, b) => a + b.st.edgeFailures, 0)}, kills ${m.slots.reduce((a, s) => a + s.fighter!.stats.kills, 0)}, vault ${m.event!.stage} ${(m.event!.decrypt * 100).toFixed(0)}%`);
       expect(clips).toBe(0);
       expect(m.slots.every((s) => s.char!.respawns === 0)).toBe(true);
-      expect(followers).toHaveLength(8);
+      expect(followers.length).toBeGreaterThanOrEqual(8); // (more when a carrier takes over the lead)
       expect(cohesion).toBeGreaterThan(0.85); // GDD: bots stick within 20 m of squadmates
       expect(street).toBeLessThan(0.03);
       for (const b of bots) expect(b.st.visited.size).toBeGreaterThanOrEqual(3); // everyone left the spawn roof
@@ -107,7 +107,8 @@ describe('12-bot matches', () => {
       for (const s of m.slots) {
         const n = m.nav.nodeAt(s.char!.pos);
         const b = m.map.buildings[n];
-        if (b) expect(Math.max(Math.abs(b.col - 4), Math.abs(b.row - 4))).toBeLessThanOrEqual(3);
+        // (An operative who was eliminated redeploys further out and may still be on the way back.)
+        if (b && s.fighter!.alive && s.fighter!.stats.deaths === 0) expect(Math.max(Math.abs(b.col - 4), Math.abs(b.row - 4))).toBeLessThanOrEqual(3);
       }
     }, 120_000);
   }
@@ -121,7 +122,7 @@ describe('12-bot matches', () => {
     let seq = 0;
     for (let t = 0; t < 30 * 30; t++) {
       const forward = t < 30 * 6 ? 1 : 0;
-      m.input(slot, seq, [[forward, 0, yaw, 0, 0], [forward, 0, yaw, 0, 0]]);
+      m.input(slot, seq, [[forward, 0, yaw, 0, 0, 0, 0], [forward, 0, yaw, 0, 0, 0, 0]]);
       seq += 2;
       m.update();
     }

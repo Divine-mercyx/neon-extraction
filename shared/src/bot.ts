@@ -24,6 +24,8 @@ export interface SquadContext {
   leader: Character | null;
   /** Squadmates, excluding this bot. */
   mates: Character[];
+  /** A spot this bot should stand on (the vault, the dropped core, an extraction zone); it leads itself there. */
+  post?: Vec3 | null;
 }
 
 export interface BotStats {
@@ -74,10 +76,21 @@ export class Bot {
   private waitSince = -1;
   /** Leader only: distance to the furthest squadmate; the leader walks instead of sprinting when they trail. */
   private squadSpread = 0;
+  private lastPos: Vec3;
+  private rejoinUntil = 0;
 
   constructor(readonly c: Character, private readonly sim: Sim, private readonly nav: NavGraph, private readonly r: Rng, yaw = 0) {
     this.yaw = yaw;
+    this.lastPos = { ...c.pos };
   }
+
+  /** Mid-grapple or lining one up: the gunner must leave the aim alone. */
+  get busy() {
+    return this.c.mode === 'grapple' || (this.plan.length > 0 && (this.phase === 'aim' || this.phase === 'hop' || this.phase === 'fly'));
+  }
+
+  /** At its post (or holding around the objective), as opposed to travelling. */
+  get holding() { return this.plan.length === 0; }
 
   /** For tests and the debug overlay. */
   debug() {
@@ -93,7 +106,10 @@ export class Bot {
     if (node >= 0) this.lastNode = node;
     if (node === this.nav.street) this.stats.streetTicks++;
     if (node >= 0 && node !== this.nav.street) this.stats.visited.add(node);
-    if (ctx.leader) {
+    // A redeploy teleports the bot: give it time to rejoin before cohesion counts again.
+    if (dist(c.pos, this.lastPos) > 10) this.rejoinUntil = this.time + 25;
+    this.lastPos = { ...c.pos };
+    if (ctx.leader && !ctx.post && this.time >= this.rejoinUntil) {
       this.stats.followerTicks++;
       if (dist(c.pos, ctx.leader.pos) <= COHESION) this.stats.cohesiveTicks++;
     }
@@ -122,6 +138,7 @@ export class Bot {
   private choose(ctx: SquadContext): BotState {
     const c = this.c;
     const scores: Record<BotState, number> = { advance: 0.5, regroup: 0, wait: 0, hold: 0.2 };
+    if (ctx.post) return this.lastNode === ctx.objective ? 'hold' : 'advance';
     if (ctx.leader) {
       const d = dist(c.pos, ctx.leader.pos);
       if (d > COHESION) scores.regroup = 0.6 + (d - COHESION) / 40;
@@ -147,7 +164,7 @@ export class Bot {
 
   private targetNode(ctx: SquadContext): number {
     if (this.state === 'wait') return this.lastNode;
-    if (ctx.leader) {
+    if (ctx.leader && !ctx.post) {
       // Follow the leader's last roof; never follow them down to the street (they will climb back up).
       const n = this.nav.nodeAt(ctx.leader.pos);
       if (n >= 0 && n !== this.nav.street) this.leaderRoof = n;
@@ -172,6 +189,8 @@ export class Bot {
     const onStreet = this.lastNode === this.nav.street;
     const p = this.nav.path(this.lastNode, target, (e) => {
       let extra = this.penalties.get(e) ?? 0;
+      // Carrying the Data Core locks the grapple: walkways and drops only.
+      if (c.grappleLocked && (e.kind === 'grapple' || e.kind === 'climb')) extra += 1e5;
       if (onStreet && e.from === this.nav.street) {
         const d = Math.hypot(e.start.x - c.pos.x, e.start.z - c.pos.z);
         extra += d;
@@ -287,6 +306,11 @@ export class Bot {
   private holdAround(ctx: SquadContext): InputState {
     const c = this.c;
     const b = this.lastNode >= 0 && this.lastNode !== this.nav.street ? this.nav.map.buildings[this.lastNode] : undefined;
+    if (ctx.post) {
+      // Stand on the post itself (the street counts: a dropped core can end up down there).
+      if (distXZ(c.pos, ctx.post) < 0.9) return this.brake();
+      return this.walkTo(ctx.post, distXZ(c.pos, ctx.post) > 6);
+    }
     if (!b) return this.brake();
     if (this.state === 'wait') {
       // Face the squadmate who is furthest behind.

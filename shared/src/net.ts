@@ -1,4 +1,6 @@
 import type { ClassId, SquadId } from './constants';
+import type { CombatFx, WeaponId } from './combat';
+import type { MachineKind, VaultStage } from './event';
 import type { CharState, InputState, MoveMode } from './sim';
 import type { Vec3 } from './vec';
 
@@ -64,7 +66,7 @@ export function unpackInput(p: unknown): InputState | null {
   };
 }
 
-export type Phase = 'staging' | 'live';
+export type Phase = 'staging' | 'live' | 'results';
 
 export interface RosterSlot { slot: number; squad: SquadId; classId: ClassId; charId: number | null; name: string; bot: boolean }
 export interface Roster { phase: Phase; stagingLeft: number; slots: RosterSlot[] }
@@ -81,18 +83,90 @@ export interface Snapshot {
   me: CharState | null;
   /** Every character, packed: see ENTITY_STRIDE. */
   e: number[];
+  /** This player's weapons, ammo and ability (null while spectating or staging). */
+  c?: MyCombat | null;
+  /** The vault event, machines, grenades and scores (live and results phases). */
+  w?: WorldState | null;
+  /** Shots, blasts, hits and eliminations that happened this tick. */
+  fx?: CombatFx[];
 }
 
-/** id, x, y, z (cm), yaw, pitch (mrad), mode, grounded, anchor x, y, z (cm; 0 when not grappling) */
-export const ENTITY_STRIDE = 11;
+export interface MyCombat {
+  alive: boolean;
+  /** Seconds until redeploy while eliminated. */
+  redeploy: number;
+  hp: number;
+  armor: number;
+  weapons: [WeaponId, WeaponId];
+  slot: 0 | 1;
+  ammo: [number, number];
+  reserve: [number, number];
+  reload: number;
+  charge: number;
+  /** Seconds of ability left (shield/cloak running) and of cooldown. */
+  ability: number;
+  cooldown: number;
+  glitched: boolean;
+  carrier: boolean;
+  kills: number;
+  deaths: number;
+}
+
+export interface MachineState { id: number; kind: MachineKind; pos: Vec3; yaw: number; hp: number; max: number; team: SquadId | null }
+export interface WorldState {
+  /** Live seconds. */
+  time: number;
+  stage: VaultStage;
+  landmark: string;
+  vault: Vec3;
+  decrypt: number;
+  decryptSquad: SquadId | null;
+  contested: boolean;
+  surge: number;
+  overclocked: boolean;
+  openSquad: SquadId | null;
+  core: Vec3;
+  carrier: number | null;
+  zones: Vec3[];
+  zonesOpen: boolean;
+  extract: number;
+  grid: number;
+  machines: MachineState[];
+  grenades: { id: number; pos: Vec3 }[];
+  scores: Record<SquadId, number>;
+  news: { t: number; text: string }[];
+  winner: SquadId | null;
+  /** Seconds left of the results screen. */
+  results: number;
+  /** Seconds of the match left (9:00 limit). */
+  left: number;
+}
+
+/**
+ * id, x, y, z (cm), yaw, pitch (mrad), mode, grounded, anchor x, y, z (cm; 0 when not grappling),
+ * hp, armor, flags (FLAG_*), weapon (index into WEAPON_IDS; +100 when the Thumper is out)
+ */
+export const ENTITY_STRIDE = 15;
+export const FLAG_ALIVE = 1;
+export const FLAG_SHIELD = 2;
+export const FLAG_CLOAK = 4;
+export const FLAG_CARRIER = 8;
+export const FLAG_REVEALED = 16;
+export const FLAG_GLITCHED = 32;
+export const FLAG_RELOADING = 64;
+export const WEAPON_IDS: WeaponId[] = ['kestrel', 'vektor', 'breacher', 'rail', 'thumper'];
 const MODES: MoveMode[] = ['ground', 'air', 'slide', 'grapple'];
 
-export interface EntityState { id: number; pos: Vec3; yaw: number; pitch: number; mode: MoveMode; grounded: boolean; anchor: Vec3 | null }
+export interface EntityState {
+  id: number; pos: Vec3; yaw: number; pitch: number; mode: MoveMode; grounded: boolean; anchor: Vec3 | null;
+  hp: number; armor: number; flags: number; weapon: WeaponId; thumperOut: boolean;
+}
 
 export function packEntity(out: number[], s: EntityState) {
   const a = s.anchor;
   out.push(s.id, cm(s.pos.x), cm(s.pos.y), cm(s.pos.z), Math.round(s.yaw * 1000), Math.round(s.pitch * 1000), MODES.indexOf(s.mode), s.grounded ? 1 : 0,
-    a ? cm(a.x) : 0, a ? cm(a.y) : 0, a ? cm(a.z) : 0);
+    a ? cm(a.x) : 0, a ? cm(a.y) : 0, a ? cm(a.z) : 0, Math.max(0, Math.ceil(s.hp)), Math.max(0, Math.ceil(s.armor)), s.flags,
+    WEAPON_IDS.indexOf(s.weapon) + (s.thumperOut ? 100 : 0));
 }
 
 export function unpackEntities(e: number[]): EntityState[] {
@@ -107,6 +181,11 @@ export function unpackEntities(e: number[]): EntityState[] {
       mode,
       grounded: e[i + 7] === 1,
       anchor: mode === 'grapple' ? { x: e[i + 8]! / 100, y: e[i + 9]! / 100, z: e[i + 10]! / 100 } : null,
+      hp: e[i + 11]!,
+      armor: e[i + 12]!,
+      flags: e[i + 13]!,
+      weapon: WEAPON_IDS[e[i + 14]! % 100] ?? 'kestrel',
+      thumperOut: e[i + 14]! >= 100,
     });
   }
   return out;

@@ -160,7 +160,7 @@ export class Combat {
   /** Turrets, drones and the mech, kept by the vault event. */
   targets: Target[] = [];
   /** Called when an operative is eliminated (the event drops the Data Core). */
-  onDeath: ((f: Fighter) => void) | null = null;
+  onDeath: ((f: Fighter, by: Fighter | null) => void) | null = null;
   /** Called when a Netrunner pulses (the event hacks turrets in range). */
   onBreach: ((f: Fighter) => void) | null = null;
   /** Where an operative redeploys. */
@@ -195,6 +195,16 @@ export class Combat {
     f.char.classId = classId;
     f.weapons = [primary, 'thumper'];
     this.refill(f);
+  }
+
+  /** Bring an operative back at once (a new match). */
+  revive(f: Fighter) {
+    f.alive = true;
+    this.refill(f);
+    f.redeployAt = 0;
+    f.abilityCooldown = 0;
+    f.glitchedUntil = f.revealedUntil = 0;
+    f.lastAttacker = null;
   }
 
   private refill(f: Fighter) {
@@ -417,7 +427,7 @@ export class Combat {
     v.stats.deaths++;
     if (by && by !== v) by.stats.kills++;
     this.fx.push({ k: 'kill', by: by?.char.id ?? null, victim: v.char.id, w, head });
-    this.onDeath?.(v);
+    this.onDeath?.(v, by);
   }
 
   /** Advance grenades and bring eliminated operatives back. Once per 60 Hz step. */
