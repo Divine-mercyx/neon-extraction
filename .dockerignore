@@ -1,0 +1,7 @@
+**/node_modules
+**/dist
+client/e2e/out
+scratch
+.git
+.github
+*.log

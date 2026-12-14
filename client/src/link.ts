@@ -31,7 +31,11 @@ export function serverUrl(params: URLSearchParams): string {
   if (fromQuery) return fromQuery;
   const fromEnv = import.meta.env.VITE_SERVER_URL as string | undefined;
   if (fromEnv) return fromEnv;
-  return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.hostname || 'localhost'}:2567`;
+  const ws = location.protocol === 'https:' ? 'wss' : 'ws';
+  // In development the page (Vite, port 5173) and the game server (2567) are separate. A production build is served
+  // by the game server itself (see server/src/static.ts and the Dockerfile), so it connects back to the same address.
+  if (import.meta.env.DEV || !location.host) return `${ws}://${location.hostname || 'localhost'}:2567`;
+  return `${ws}://${location.host}`;
 }
 
 export async function connectOnline(url: string, opts: JoinOptions, h: LinkHandlers, timeoutMs = 3000): Promise<GameLink> {

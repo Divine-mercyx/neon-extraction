@@ -39,6 +39,28 @@ light up when that move is possible, plus Fire, Skill (with a cooldown wedge), U
 buttons; an Overclock button appears only while the vault can be overclocked. Switch schemes on the start card, or force one with `?touch=1` / `?touch=0`.
 Glowing rings are pneumatic jump pads; the ones in the streets launch you back onto the roofs.
 
+## Deploy
+
+The game ships as one Docker image: the game server also serves the built page on the same port, and the page
+connects back to the address it was loaded from. One service, no separate static host, no settings.
+
+```bash
+docker build -t neon-extraction .
+docker run -p 2567:2567 neon-extraction    # then open http://localhost:2567
+```
+
+On a host such as Render, Railway or Fly.io, create a web service from this repository with the **Dockerfile**; the
+host sets `PORT` and the server uses it. The health check is `GET /healthz`. Hosts give you HTTPS, and the page then
+uses a secure WebSocket (`wss://`) to the same address automatically. If the top-right panel says **OFFLINE**, the
+page could not reach the server.
+
+- Pick a region near your players: the game's prediction hides latency, but lower is better.
+- Free plans that sleep when idle make the first player wait while the server wakes; use an always-on plan for play.
+- One small instance runs several 12-player matches; player progress lives in each browser, so there is no database.
+- Without Docker: `pnpm install && pnpm build && pnpm server` does the same (`SERVE_CLIENT=0` turns the page off).
+- To host the page somewhere else instead, build it with `VITE_SERVER_URL=wss://your-server` and run the server
+  on its own.
+
 ## Armoury and progression
 
 Every match pays credits: 150 for playing, 60 per kill, a tenth of your score, 400 for a win and 600 for an
@@ -133,7 +155,7 @@ shared/   TypeScript simulation shared by client, server and bots
   src/nav.ts         navigation graph (walkway, grapple, climb and drop links)
   src/bot.ts         utility-AI operative
   test/              map, movement, fuzz, match/netcode and bot tests
-server/   Colyseus server: one MatchRoom per match
+server/   Colyseus server: one MatchRoom per match; also serves the built page (src/static.ts)
 client/   Three.js renderer, input, camera, HUD
   src/link.ts        online (Colyseus) and offline (in-page match) connections, simulated lag
   src/world.ts       map → merged meshes with world-scale UVs, neon signs, pads, lights, skyline

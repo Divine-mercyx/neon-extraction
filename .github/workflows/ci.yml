@@ -48,3 +48,20 @@ jobs:
         with:
           name: screenshots
           path: client/e2e/out/
+
+  docker:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Build the single-service image
+        run: docker build -t neon-extraction .
+      - name: Run it and check it serves the page, the model and the health check
+        run: |
+          docker run -d --name neon -p 2567:2567 neon-extraction
+          for i in $(seq 1 30); do curl -sf localhost:2567/healthz && break; sleep 1; done
+          curl -sf localhost:2567/healthz
+          curl -sf localhost:2567/ | grep -q '<canvas\|<div id="hud"'
+          curl -sfI localhost:2567/models/operative.glb | grep -qi 'model/gltf-binary'
+          docker logs neon
