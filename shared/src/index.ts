@@ -6,5 +6,6 @@ export * from './vec';
 export * from './nav';
 export * from './bot';
 export * from './net';
+export * from './combat';
 export * from './match';
 export * from './netclient';

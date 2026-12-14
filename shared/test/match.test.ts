@@ -146,7 +146,7 @@ describe('netcode: prediction and reconciliation', () => {
         const now = k * SIM_DT;
         if (k < steps) {
           if (k % 20 === 0) {
-            input = { forward: r.pick([1, 1, 0, -1]), right: r.pick([0, 0, 1, -1]), yaw: input.yaw + r.range(-1, 1), pitch: r.range(-0.4, 0.9), sprint: r.chance(0.6), jump: r.chance(0.3), slide: r.chance(0.25), grapple: r.chance(0.25) };
+            input = { ...idleInput(), forward: r.pick([1, 1, 0, -1]), right: r.pick([0, 0, 1, -1]), yaw: input.yaw + r.range(-1, 1), pitch: r.range(-0.4, 0.9), sprint: r.chance(0.6), jump: r.chance(0.3), slide: r.chance(0.25), grapple: r.chance(0.25) };
           } else input = { ...input, jump: input.jump && r.chance(0.7), grapple: input.grapple && r.chance(0.8) };
           const seq = pred.step(input);
           up.send(now, { s: seq, i: [packInput(input)] });

@@ -16,8 +16,23 @@ export interface InputState {
   jump: boolean;
   slide: boolean;
   grapple: boolean;
+  /** Combat (Milestone 3); the movement simulation ignores these. */
+  fire: boolean;
+  reload: boolean;
+  ability: boolean;
+  /** Decrypt the vault, take the Data Core, pick a dropped core up. */
+  interact: boolean;
+  /** At an unlocked vault: start the Overclock Surge instead of taking the core. */
+  overclock: boolean;
+  /** 0 = primary, 1 = Thumper. */
+  weapon: 0 | 1;
+  /** Server tick the player's screen showed for other operatives (lag compensation). */
+  viewTick: number;
 }
-export const idleInput = (yaw = 0): InputState => ({ forward: 0, right: 0, yaw, pitch: 0, sprint: false, jump: false, slide: false, grapple: false });
+export const idleInput = (yaw = 0): InputState => ({
+  forward: 0, right: 0, yaw, pitch: 0, sprint: false, jump: false, slide: false, grapple: false,
+  fire: false, reload: false, ability: false, interact: false, overclock: false, weapon: 0, viewTick: 0,
+});
 
 export type MoveMode = 'ground' | 'air' | 'slide' | 'grapple';
 

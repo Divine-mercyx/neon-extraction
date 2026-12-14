@@ -96,9 +96,17 @@ kbd {
 #touch .grapple { right: calc(max(4vw, 24px) + 4px); bottom: calc(max(7vh, 24px) + clamp(92px, 17vmin, 126px)); width: clamp(66px, 12.5vmin, 90px); aspect-ratio: 1; }
 #touch .sprint { right: calc(max(4vw, 24px) + clamp(98px, 18vmin, 134px)); bottom: calc(max(5vh, 18px) + clamp(80px, 14vmin, 108px)); width: clamp(52px, 10vmin, 72px); aspect-ratio: 1; }
 #touch .menu { right: 16px; top: 58px; width: 42px; height: 42px; }
+#touch .fire { right: calc(max(4vw, 24px) + clamp(200px, 36vmin, 270px)); bottom: calc(max(7vh, 24px) + clamp(60px, 11vmin, 84px)); width: clamp(76px, 14vmin, 104px); aspect-ratio: 1; border-color: rgba(255, 70, 120, 0.7); }
+#touch .fire.down { background: radial-gradient(circle, rgba(255, 70, 120, 0.4), rgba(8, 12, 20, 0.6)); }
+#touch .ability { right: calc(max(4vw, 24px) + 10px); bottom: calc(max(7vh, 24px) + clamp(180px, 32vmin, 236px)); width: clamp(56px, 10.5vmin, 76px); aspect-ratio: 1; }
+#touch .interact { right: calc(max(4vw, 24px) + clamp(110px, 20vmin, 150px)); bottom: calc(max(7vh, 24px) + clamp(170px, 30vmin, 226px)); width: clamp(54px, 10vmin, 72px); aspect-ratio: 1; opacity: 0.45; }
+#touch .interact.ready { opacity: 1; }
+#touch .reload { right: 68px; top: 58px; width: 42px; height: 42px; }
+#touch .swap { right: 120px; top: 58px; width: 42px; height: 42px; }
+#touch .reload svg, #touch .swap svg { width: 55%; height: 55%; }
 #touch .menu svg { width: 55%; height: 55%; }
 /* Grapple cooldown: a dark wedge that shrinks clockwise as the hook recharges. */
-#touch .grapple .cd { position: absolute; inset: 0; border-radius: 50%; pointer-events: none; background: conic-gradient(rgba(5, 7, 12, 0.72) calc(var(--cd, 0) * 360deg), transparent 0); }
+#touch .ability .cd, #touch .grapple .cd { position: absolute; inset: 0; border-radius: 50%; pointer-events: none; background: conic-gradient(rgba(5, 7, 12, 0.72) calc(var(--cd, 0) * 360deg), transparent 0); }
 body.touch #keys, body.touch .bl, body.touch .br { display: none; }
 body.touch .prompts { top: calc(50% + 36px); }
 #start .controls { display: flex; gap: 8px; margin: 0 0 16px; }

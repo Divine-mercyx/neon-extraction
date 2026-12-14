@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { FEET_OFFSET, MAP_HALF, rng, type InputState } from '../src';
+import { FEET_OFFSET, MAP_HALF, rng, type InputState, idleInput } from '../src';
 import { makeSim, run } from './helpers';
 
 /**
@@ -25,6 +25,7 @@ describe('fuzz: no wall-clipping, no infinite falls', () => {
       const r = rng(seed * 31);
       const plans = new Map<number, { until: number; input: InputState }>();
       const plan = (t: number): InputState => ({
+        ...idleInput(),
         forward: r.pick([1, 1, 1, 0, -1]),
         right: r.pick([0, 0, 1, -1]),
         yaw: r.range(-Math.PI, Math.PI),

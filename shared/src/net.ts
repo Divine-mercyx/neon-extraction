@@ -21,22 +21,29 @@ export const STAGING_SECONDS = 10;
 
 /** Client → server: `{ s: seq of the first input, i: packed inputs }`. */
 export interface InputBatch { s: number; i: PackedInput[] }
-export type PackedInput = [forward: number, right: number, yaw: number, pitch: number, buttons: number];
+export type PackedInput = [forward: number, right: number, yaw: number, pitch: number, buttons: number, weapon: number, viewTick: number];
 
 const SPRINT = 1;
 const JUMP = 2;
 const SLIDE = 4;
 const GRAPPLE = 8;
+const FIRE = 16;
+const RELOAD = 32;
+const ABILITY = 64;
+const INTERACT = 128;
+const OVERCLOCK = 256;
 
 export function packInput(i: InputState): PackedInput {
-  return [i.forward, i.right, i.yaw, i.pitch, (i.sprint ? SPRINT : 0) | (i.jump ? JUMP : 0) | (i.slide ? SLIDE : 0) | (i.grapple ? GRAPPLE : 0)];
+  const b = (i.sprint ? SPRINT : 0) | (i.jump ? JUMP : 0) | (i.slide ? SLIDE : 0) | (i.grapple ? GRAPPLE : 0) | (i.fire ? FIRE : 0)
+    | (i.reload ? RELOAD : 0) | (i.ability ? ABILITY : 0) | (i.interact ? INTERACT : 0) | (i.overclock ? OVERCLOCK : 0);
+  return [i.forward, i.right, i.yaw, i.pitch, b, i.weapon, i.viewTick];
 }
 
 /** Decode and validate one input from the network. Anything malformed becomes null and is ignored. */
 export function unpackInput(p: unknown): InputState | null {
-  if (!Array.isArray(p) || p.length !== 5) return null;
-  const [f, r, yaw, pitch, b] = p as unknown[];
-  if (![f, r, yaw, pitch, b].every((x) => typeof x === 'number' && Number.isFinite(x))) return null;
+  if (!Array.isArray(p) || p.length !== 7) return null;
+  const [f, r, yaw, pitch, b, w, vt] = p as unknown[];
+  if (![f, r, yaw, pitch, b, w, vt].every((x) => typeof x === 'number' && Number.isFinite(x))) return null;
   const n = (x: unknown) => x as number;
   return {
     forward: Math.max(-1, Math.min(1, n(f))),
@@ -47,6 +54,13 @@ export function unpackInput(p: unknown): InputState | null {
     jump: (n(b) & JUMP) !== 0,
     slide: (n(b) & SLIDE) !== 0,
     grapple: (n(b) & GRAPPLE) !== 0,
+    fire: (n(b) & FIRE) !== 0,
+    reload: (n(b) & RELOAD) !== 0,
+    ability: (n(b) & ABILITY) !== 0,
+    interact: (n(b) & INTERACT) !== 0,
+    overclock: (n(b) & OVERCLOCK) !== 0,
+    weapon: n(w) === 1 ? 1 : 0,
+    viewTick: n(vt),
   };
 }
 
