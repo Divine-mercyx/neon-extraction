@@ -16,11 +16,31 @@ html, body { margin: 0; height: 100%; background: #05070c; overflow: hidden; col
   box-shadow: 0 0 24px rgba(25, 230, 255, 0.06) inset; text-transform: uppercase;
 }
 .tl { top: 16px; left: 16px; color: var(--accent); font-weight: 700; }
-.bl { bottom: 16px; left: 16px; min-width: 180px; }
-.bl .row { display: flex; gap: 10px; align-items: baseline; line-height: 1.6; }
-.bl .k { color: var(--dim); width: 34px; }
-.bl .u { color: var(--dim); font-size: 11px; }
-.br { bottom: 16px; right: 16px; }
+.bl { bottom: 16px; left: 16px; width: 210px; }
+.bl .row { display: flex; gap: 6px; align-items: baseline; line-height: 1.6; font-size: 10px; margin-top: 4px; }
+.bl .k { color: var(--dim); }
+.bl .mv { margin-left: auto; }
+.vitals { display: grid; gap: 4px; }
+.vitals .bar { height: 7px; border-radius: 3px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+.vitals .bar.hp { height: 11px; }
+.vitals .bar i { display: block; height: 100%; width: 100%; transition: width 0.15s; }
+.vitals .hp i { background: linear-gradient(90deg, #d8f3ff, #ffffff); box-shadow: 0 0 8px rgba(216, 243, 255, 0.7); }
+.vitals .hp i.low { background: #ff3355; box-shadow: 0 0 10px #ff3355; }
+.vitals .armor i { background: #19e6ff; box-shadow: 0 0 6px #19e6ff; }
+#hp-text { font-size: 11px; color: var(--dim); }
+.br { bottom: 16px; right: 16px; width: 220px; }
+.weapon { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 2px 8px; margin-bottom: 6px; }
+#weapon-name { font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.weapon .mag b { font-size: 26px; color: var(--text); text-shadow: 0 0 10px rgba(25, 230, 255, 0.5); }
+.weapon .mag b.low { color: #ff3355; }
+#reserve { color: var(--dim); font-size: 12px; margin-left: 4px; }
+#weapon-slots { grid-column: 1 / 3; display: flex; gap: 10px; font-size: 10px; color: var(--dim); }
+#weapon-slots span.on { color: var(--accent); }
+#weapon-slots kbd { font-size: 9px; line-height: 13px; min-width: 15px; padding: 0 3px; }
+.abilities { display: flex; gap: 10px; }
+.abilities .ability span { font-size: 9px; line-height: 1.3; }
+.abilities .ability b { font-size: 9px; }
+.abilities .ability svg { width: 34px; height: 34px; flex: none; }
 .ability { display: flex; align-items: center; gap: 10px; }
 .ability svg { width: 40px; height: 40px; transform: rotate(-90deg); }
 .ability .track { fill: none; stroke: rgba(255,255,255,0.12); stroke-width: 3; }
@@ -62,6 +82,7 @@ kbd {
 .prompts .p { display: flex; gap: 8px; align-items: center; padding: 4px 10px; border-radius: 5px; background: rgba(5, 8, 14, 0.55);
   font-weight: 700; font-size: 13px; letter-spacing: 0.14em; text-shadow: 0 1px 2px #000; }
 .prompts .p kbd { font-size: 12px; line-height: 18px; border-color: var(--accent); color: var(--accent); background: rgba(25, 230, 255, 0.12); }
+.crosshair.hidden { display: none; }
 .crosshair.lock i { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
 .keys { bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px;
   max-width: min(760px, calc(100vw - 460px)); font-size: 11px; color: var(--dim); text-transform: none; letter-spacing: 0.04em; }
@@ -101,13 +122,18 @@ kbd {
 #touch .ability { right: calc(max(4vw, 24px) + 10px); bottom: calc(max(7vh, 24px) + clamp(180px, 32vmin, 236px)); width: clamp(56px, 10.5vmin, 76px); aspect-ratio: 1; }
 #touch .interact { right: calc(max(4vw, 24px) + clamp(110px, 20vmin, 150px)); bottom: calc(max(7vh, 24px) + clamp(170px, 30vmin, 226px)); width: clamp(54px, 10vmin, 72px); aspect-ratio: 1; opacity: 0.45; }
 #touch .interact.ready { opacity: 1; }
+#touch .overclock { right: calc(max(4vw, 24px) + clamp(110px, 20vmin, 150px)); bottom: calc(max(7vh, 24px) + clamp(240px, 42vmin, 316px)); width: clamp(48px, 9vmin, 64px); aspect-ratio: 1; display: none; }
+#touch .overclock.ready { display: grid; border-color: #ff2bd6; color: #ff2bd6; box-shadow: 0 0 16px rgba(255, 43, 214, 0.6); }
 #touch .reload { right: 68px; top: 58px; width: 42px; height: 42px; }
 #touch .swap { right: 120px; top: 58px; width: 42px; height: 42px; }
 #touch .reload svg, #touch .swap svg { width: 55%; height: 55%; }
 #touch .menu svg { width: 55%; height: 55%; }
 /* Grapple cooldown: a dark wedge that shrinks clockwise as the hook recharges. */
 #touch .ability .cd, #touch .grapple .cd { position: absolute; inset: 0; border-radius: 50%; pointer-events: none; background: conic-gradient(rgba(5, 7, 12, 0.72) calc(var(--cd, 0) * 360deg), transparent 0); }
-body.touch #keys, body.touch .bl, body.touch .br { display: none; }
+body.touch #keys, body.touch .bl .row, body.touch .abilities { display: none; }
+/* Touch: vitals and ammo move to the top left, clear of the thumbs. */
+body.touch .bl { top: 60px; bottom: auto; width: 180px; padding: 6px 10px; }
+body.touch .br { top: 112px; bottom: auto; left: 16px; right: auto; width: 180px; padding: 6px 10px; }
 body.touch .prompts { top: calc(50% + 36px); }
 #start .controls { display: flex; gap: 8px; margin: 0 0 16px; }
 #start .controls button { flex: 1; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--edge); background: rgba(12, 18, 30, 0.5); color: var(--dim); font: 700 11px var(--mono); letter-spacing: 0.12em; cursor: pointer; }
@@ -129,3 +155,69 @@ body.touch #start .key-help { display: none; }
 }
 @media (max-width: 1100px) { .keys { bottom: 96px; max-width: calc(100vw - 32px); } }
 @media (max-width: 640px) { .compass { display: none; } #hud { font-size: 11px; } #roster { display: none; } }
+
+/* Milestone 3: the event panel, kill feed, hit markers, damage direction, eliminated and results screens. */
+.event { top: 58px; left: 50%; transform: translateX(-50%); width: min(420px, 60vw); padding: 6px 12px; text-align: center; }
+.event.hidden { display: none; }
+.ev-top { display: flex; justify-content: space-between; gap: 10px; font-weight: 700; font-size: 12px; letter-spacing: 0.12em; }
+#match-clock { color: var(--text); }
+#match-clock.low { color: #ff3355; }
+.ev-bar { height: 5px; margin: 5px 0 3px; border-radius: 3px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+.ev-bar.hidden { display: none; }
+.ev-bar i { display: block; height: 100%; width: 0; background: #ffd23f; box-shadow: 0 0 8px #ffd23f; }
+#scores { display: flex; justify-content: center; gap: 14px; font-size: 10px; margin-top: 3px; opacity: 0.85; }
+#scores .me { text-decoration: underline; }
+.feed { position: absolute; top: 52px; right: 16px; display: grid; gap: 3px; justify-items: end; font-size: 11px; letter-spacing: 0.04em; }
+.feed div { padding: 2px 8px; border-radius: 4px; background: rgba(5, 8, 14, 0.55); }
+.feed div.me { border: 1px solid rgba(255, 255, 255, 0.4); }
+.feed i { color: var(--dim); font-style: normal; font-size: 10px; margin: 0 4px; }
+.news { position: absolute; top: 132px; left: 50%; transform: translateX(-50%); padding: 6px 14px; border-radius: 5px; background: rgba(5, 8, 14, 0.6);
+  color: #ffd23f; font-weight: 700; font-size: 12px; letter-spacing: 0.16em; white-space: nowrap; animation: news 4.5s forwards; }
+.news.hidden { display: none; }
+@keyframes news { 0% { opacity: 0; } 6% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
+#hitmarker { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; transform: translate(-50%, -50%) rotate(45deg); opacity: 0; }
+#hitmarker::before, #hitmarker::after { content: ''; position: absolute; background: #fff; }
+#hitmarker::before { left: 12px; top: 0; width: 2px; height: 26px; clip-path: polygon(0 0, 100% 0, 100% 30%, 0 30%, 0 70%, 100% 70%, 100% 100%, 0 100%); }
+#hitmarker::after { top: 12px; left: 0; height: 2px; width: 26px; clip-path: polygon(0 0, 30% 0, 30% 100%, 0 100%, 0 0, 70% 0, 100% 0, 100% 100%, 70% 100%); }
+#hitmarker.on { opacity: 1; }
+#hitmarker.kill::before, #hitmarker.kill::after { background: #ff3355; }
+#damage-dir { position: absolute; left: 50%; top: 50%; width: 220px; height: 220px; border-radius: 50%; opacity: 0; pointer-events: none;
+  border-top: 5px solid rgba(255, 51, 85, 0.85); filter: drop-shadow(0 0 6px #ff3355); transform: translate(-50%, -50%); }
+.glitch { position: absolute; inset: 0; opacity: 0; pointer-events: none; mix-blend-mode: screen;
+  background: repeating-linear-gradient(0deg, rgba(255, 43, 214, 0.18) 0 2px, transparent 2px 5px), repeating-linear-gradient(90deg, rgba(25, 230, 255, 0.12) 0 1px, transparent 1px 7px); }
+.glitch.on { opacity: 1; animation: glitch 0.12s steps(2) infinite; }
+@keyframes glitch { 50% { transform: translate(3px, -2px); } }
+.overlay { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; }
+.overlay.hidden { display: none; }
+#dead { background: radial-gradient(ellipse at center, rgba(40, 0, 10, 0.15), rgba(40, 0, 10, 0.55)); }
+#dead-text { font-size: 22px; font-weight: 700; letter-spacing: 0.24em; color: #ff3355; text-shadow: 0 0 14px rgba(255, 51, 85, 0.7); }
+#dead-text small { display: block; margin-top: 10px; font-size: 13px; color: var(--text); letter-spacing: 0.2em; }
+.results { background: rgba(3, 5, 10, 0.72); align-content: center; gap: 4px; }
+.results h2 { margin: 0; font-size: clamp(18px, 3vw, 30px); letter-spacing: 0.18em; }
+.results .win, .results .lose { margin: 6px 0 14px; font-weight: 700; letter-spacing: 0.3em; }
+.results .win { color: #39ff88; } .results .lose { color: #ff3355; }
+.results .standings { display: grid; gap: 4px; min-width: min(320px, 80vw); margin: 0 auto; }
+.results .standings div { display: grid; grid-template-columns: 30px 1fr auto; gap: 10px; padding: 5px 12px; border-radius: 5px; background: rgba(255, 255, 255, 0.05); }
+.results .standings div.me { border: 1px solid var(--edge); }
+.results .next { color: var(--dim); margin-top: 14px; letter-spacing: 0.2em; }
+#markers { position: absolute; inset: 0; pointer-events: none; }
+.marker { position: absolute; transform: translate(-50%, -100%); display: grid; justify-items: center; gap: 2px; font-size: 10px; font-weight: 700; letter-spacing: 0.12em; text-shadow: 0 1px 2px #000; white-space: nowrap; }
+.marker i { width: 12px; height: 12px; transform: rotate(45deg); border: 2px solid currentColor; box-shadow: 0 0 8px currentColor; }
+.marker.vault { color: #ffd23f; } .marker.core { color: #ffd23f; } .marker.zone { color: #39ff88; }
+.marker.edge { opacity: 0.8; }
+#start .brief { margin: -8px 0 14px; font-size: 12px; line-height: 1.6; color: var(--dim); text-transform: none; }
+#start .brief b { color: var(--text); }
+body.touch #damage-dir { width: 180px; height: 180px; }
+@media (max-height: 520px) {
+  .event { top: 54px; width: min(360px, 50vw); }
+  .feed { top: 108px; }
+  .bl .row { display: none; }
+  .br { width: 190px; }
+  .weapon .mag b { font-size: 20px; }
+  .news { top: 84px; }
+}
+/* Touch: the kill feed sits under the event panel (the right side belongs to the buttons), two rows at most. */
+body.touch .feed { top: 116px; right: auto; left: 50%; transform: translateX(-50%); justify-items: center; font-size: 10px; }
+body.touch .feed div:nth-child(n + 3) { display: none; }
+body.touch .news { top: 170px; }
+@media (max-height: 520px) { body.touch .feed { top: 114px; } }

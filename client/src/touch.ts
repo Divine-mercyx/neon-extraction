@@ -14,6 +14,7 @@ export interface TouchState {
   ability: boolean;
   reload: boolean;
   interact: boolean;
+  overclock: boolean;
   /** Bumped on each tap of the weapon-swap button; the reader toggles its slot when it changes. */
   swaps: number;
 }
@@ -29,13 +30,14 @@ const ICONS = {
   reload: '<path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5" />',
   interact: '<path d="M8 12V6a2 2 0 0 1 4 0v5M12 11V4a2 2 0 0 1 4 0v8M16 10a2 2 0 0 1 4 0v4a7 7 0 0 1-7 7h-1a7 7 0 0 1-6-3.5L3.5 13a2 2 0 0 1 3.4-2L8 12" />',
   swap: '<path d="M4 8h13l-3-3M20 16H7l3 3" />',
+  overclock: '<path d="M13 2L4 14h7l-1 8 9-12h-7z" />',
 };
 
 const svg = (body: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
 
 export class TouchControls {
   readonly root: HTMLDivElement;
-  readonly state: TouchState = { forward: 0, right: 0, sprint: false, jump: false, slide: false, grapple: false, fire: false, ability: false, reload: false, interact: false, swaps: 0 };
+  readonly state: TouchState = { forward: 0, right: 0, sprint: false, jump: false, slide: false, grapple: false, fire: false, ability: false, reload: false, interact: false, overclock: false, swaps: 0 };
   /** Look deltas in radians since the last read. */
   lookYaw = 0;
   lookPitch = 0;
@@ -48,7 +50,7 @@ export class TouchControls {
   private readonly knob: HTMLDivElement;
   private readonly looks = new Map<number, { x: number; y: number }>();
   private sprintLock = false;
-  private readonly buttons: Record<'jump' | 'slide' | 'grapple' | 'sprint' | 'fire' | 'ability' | 'reload' | 'interact' | 'swap', HTMLButtonElement>;
+  private readonly buttons: Record<'jump' | 'slide' | 'grapple' | 'sprint' | 'fire' | 'ability' | 'reload' | 'interact' | 'overclock' | 'swap', HTMLButtonElement>;
 
   constructor(parent: HTMLElement) {
     this.root = document.createElement('div');
@@ -63,6 +65,7 @@ export class TouchControls {
       <button class="tb fire" aria-label="Fire">${svg(ICONS.fire)}<span>FIRE</span></button>
       <button class="tb ability" aria-label="Ability"><i class="cd"></i>${svg(ICONS.ability)}<span>SKILL</span></button>
       <button class="tb interact" aria-label="Interact">${svg(ICONS.interact)}<span>USE</span></button>
+      <button class="tb overclock" aria-label="Overclock Surge">${svg(ICONS.overclock)}<span>SURGE</span></button>
       <button class="tb reload" aria-label="Reload">${svg(ICONS.reload)}</button>
       <button class="tb swap" aria-label="Switch weapon">${svg(ICONS.swap)}</button>
       <button class="tb menu" aria-label="Menu">${svg(ICONS.menu)}</button>`;
@@ -78,6 +81,7 @@ export class TouchControls {
       ability: this.root.querySelector('.ability')!,
       reload: this.root.querySelector('.reload')!,
       interact: this.root.querySelector('.interact')!,
+      overclock: this.root.querySelector('.overclock')!,
       swap: this.root.querySelector('.swap')!,
     };
 
@@ -129,7 +133,7 @@ export class TouchControls {
     }
 
     // Action buttons are held while pressed; a drag that starts on a button also turns the camera.
-    const hold = (name: 'jump' | 'slide' | 'grapple' | 'fire' | 'ability' | 'reload' | 'interact') => {
+    const hold = (name: 'jump' | 'slide' | 'grapple' | 'fire' | 'ability' | 'reload' | 'interact' | 'overclock') => {
       const b = this.buttons[name];
       b.addEventListener('pointerdown', (e) => {
         this.state[name] = true;
@@ -151,6 +155,7 @@ export class TouchControls {
     hold('ability');
     hold('reload');
     hold('interact');
+    hold('overclock');
     this.buttons.swap.addEventListener('pointerdown', (e) => { this.state.swaps++; e.preventDefault(); });
     // Sprint toggles (pushing the stick to its rim also sprints while held).
     this.buttons.sprint.addEventListener('pointerdown', (e) => {
@@ -192,11 +197,12 @@ export class TouchControls {
   }
 
   /** Reflect the game state on the buttons: grapple cooldown and target lock, the prompt for what's possible now. */
-  show(o: { grappleCooldown: number; canHook: boolean; canSlide: boolean; canMantle: boolean; grappling: boolean; abilityCooldown?: number; abilityReady?: boolean; canInteract?: boolean; needReload?: boolean }) {
+  show(o: { grappleCooldown: number; canHook: boolean; canSlide: boolean; canMantle: boolean; grappling: boolean; abilityCooldown?: number; abilityReady?: boolean; canInteract?: boolean; needReload?: boolean; canOverclock?: boolean }) {
     this.buttons.ability.style.setProperty('--cd', String(o.abilityCooldown ?? 0));
     this.buttons.ability.classList.toggle('ready', !!o.abilityReady);
     this.buttons.interact.classList.toggle('ready', !!o.canInteract);
     this.buttons.reload.classList.toggle('ready', !!o.needReload);
+    this.buttons.overclock.classList.toggle('ready', !!o.canOverclock);
     this.buttons.grapple.style.setProperty('--cd', String(o.grappleCooldown));
     this.buttons.grapple.classList.toggle('ready', o.canHook || o.grappling);
     this.buttons.slide.classList.toggle('ready', o.canSlide);

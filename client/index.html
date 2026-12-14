@@ -15,22 +15,43 @@
       </div>
       <div class="phase hidden" id="phase"></div>
       <div class="panel compass"><div id="compass-strip"></div><div class="compass-mark"></div></div>
+      <div class="panel event hidden" id="event">
+        <div class="ev-top"><span id="event-line"></span><span id="match-clock">--:--</span></div>
+        <div class="ev-bar hidden" id="event-bar"><i id="event-fill"></i></div>
+        <div id="scores"></div>
+      </div>
+      <div class="feed" id="killfeed"></div>
+      <div class="news hidden" id="news"></div>
+      <div id="markers"></div>
       <div class="panel bl">
-        <div class="row"><span class="k">SPD</span><span id="speed">0.0</span><span class="u">m/s</span></div>
-        <div class="row"><span class="k">MOV</span><span id="mode">GROUND</span></div>
-        <div class="row"><span class="k">ALT</span><span id="alt">0</span><span class="u">m</span></div>
+        <div class="vitals"><div class="bar armor"><i id="armor-bar"></i></div><div class="bar hp"><i id="hp-bar"></i></div><span id="hp-text">--</span></div>
+        <div class="row"><span class="k">SPD</span><span id="speed">0.0</span><span class="k">ALT</span><span id="alt">0</span><span class="k mv" id="mode">GROUND</span></div>
       </div>
       <div class="panel br">
-        <div class="ability"><svg viewBox="0 0 36 36"><circle class="track" cx="18" cy="18" r="15" /><circle id="grapple-ring" class="fill" cx="18" cy="18" r="15" /></svg><span>GRAPPLE<br /><small>E / RMB</small></span></div>
+        <div class="weapon"><span id="weapon-name">--</span><span class="mag"><b id="ammo">--</b><span id="reserve"></span></span><span id="weapon-slots"></span></div>
+        <div class="abilities">
+          <div class="ability"><svg viewBox="0 0 36 36"><circle class="track" cx="18" cy="18" r="15" /><circle id="ability-ring" class="fill" cx="18" cy="18" r="15" /></svg><span><b id="ability-name">ABILITY</b><br /><small>Q</small></span></div>
+          <div class="ability"><svg viewBox="0 0 36 36"><circle class="track" cx="18" cy="18" r="15" /><circle id="grapple-ring" class="fill" cx="18" cy="18" r="15" /></svg><span>GRAPPLE<br /><small>E / RMB</small></span></div>
+        </div>
       </div>
-      <div class="crosshair"><i></i><i></i><i></i><i></i></div>
+      <div class="crosshair"><i></i><i></i><i></i><i></i><b id="hitmarker"></b></div>
+      <div id="damage-dir"></div>
+      <div class="glitch" id="glitch"></div>
+      <div class="overlay hidden" id="dead"><div id="dead-text"></div></div>
+      <div class="overlay results hidden" id="results"></div>
       <div class="prompts" id="prompts"></div>
       <div class="panel keys" id="keys">
         <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</span>
         <span><kbd>Shift</kbd> Sprint</span>
         <span><kbd>Space</kbd> Jump · Mantle</span>
         <span><kbd>C</kbd> Slide</span>
+        <span><kbd>LMB</kbd> Fire</span>
+        <span><kbd>R</kbd> Reload</span>
+        <span><kbd>1</kbd><kbd>2</kbd> Weapon</span>
+        <span><kbd>Q</kbd> Ability</span>
         <span><kbd>E</kbd> / <kbd>RMB</kbd> Grapple</span>
+        <span><kbd>F</kbd> Interact</span>
+        <span><kbd>G</kbd> Overclock</span>
         <span><kbd>[</kbd><kbd>]</kbd> Brightness</span>
         <span><kbd>H</kbd> Hide</span>
       </div>
@@ -40,19 +61,22 @@
     <div id="start">
       <div class="card">
         <h1>NEON EXTRACTION</h1>
-        <p class="sub">Milestone 2 · squads, netcode &amp; bots</p>
+        <p class="sub">Milestone 3 · combat &amp; the Data Vault</p>
+        <p class="brief">The vault crashes at <b>0:30</b>. Decrypt it (hold <b class="kb">F</b>, 25 s), take the Data Core, and hold it in an extraction zone for 15 s once they open at <b>6:30</b>. The grid closes in from 5:30. The match ends at 8:00.</p>
         <ul class="touch-help">
           <li><b>Left stick</b> move · push to the rim to sprint</li>
           <li><b>Drag</b> anywhere on the right to look</li>
           <li><b>Jump</b> · jump at a ledge to mantle · <b>Slide</b> while sprinting</li>
           <li><b>Hook</b> grapple where the crosshair points; it lights up when something is in reach</li>
+          <li><b>Fire</b> shoots (drag from it to aim) · <b>Skill</b> class ability · <b>Use</b> vault and core</li>
         </ul>
         <ul class="key-help">
           <li><b>WASD</b> move · <b>Mouse</b> look</li>
           <li><b>Shift</b> sprint · <b>C / Ctrl</b> slide while sprinting</li>
           <li><b>Space</b> jump · jump at a ledge to mantle</li>
-          <li><b>E / Q / Right mouse</b> grapple (press again or jump to let go)</li>
-          <li>Glowing rings are jump pads</li>
+          <li><b>Left mouse</b> fire · <b>R</b> reload · <b>1 / 2</b> rifle / Thumper launcher</li>
+          <li><b>Q</b> class ability · <b>E / Right mouse</b> grapple</li>
+          <li><b>F</b> decrypt the vault, take or pick up the core · <b>G</b> Overclock Surge</li>
           <li>Four squads of three · empty slots are filled by AI operatives</li>
         </ul>
         <div class="controls"><button type="button" id="ctl-keys">Keyboard &amp; mouse</button><button type="button" id="ctl-touch">Touch controls</button></div>

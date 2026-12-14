@@ -329,7 +329,7 @@ export class Combat {
     f.ammo[f.slot]--;
     f.stats.shots++;
     if (f.classId === 'ghost' && f.abilityLeft > 0) { f.abilityLeft = 0; f.abilityCooldown = ABILITIES.ghost.cooldown; } // firing breaks the cloak
-    const eye = eyeOf(f.char);
+    const eye = muzzleOf(f.char, input.yaw);
     if (w.kind === 'projectile') {
       const s = w.splash!;
       const d = aimDir(input.yaw, input.pitch);
@@ -560,6 +560,13 @@ export class Combat {
 
 export const feet = (c: Character): Vec3 => v3(c.pos.x, c.pos.y - FEET_OFFSET, c.pos.z);
 export const eyeOf = (c: Character): Vec3 => v3(c.pos.x, c.pos.y - FEET_OFFSET + EYE_HEIGHT, c.pos.z);
+/**
+ * Where rounds leave from: the right shoulder, on the line the third-person crosshair looks along (the camera sits
+ * behind this point), so a shot lands exactly under the crosshair at every distance.
+ */
+export const SHOULDER = { right: 0.65, up: 0.15 };
+export const muzzleOf = (c: Character, yaw: number): Vec3 =>
+  v3(c.pos.x + Math.cos(yaw) * SHOULDER.right, c.pos.y - FEET_OFFSET + EYE_HEIGHT + SHOULDER.up, c.pos.z - Math.sin(yaw) * SHOULDER.right);
 export const chestOf = (c: Character): Vec3 => v3(c.pos.x, c.pos.y - FEET_OFFSET + 1.2, c.pos.z);
 export const dist = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 

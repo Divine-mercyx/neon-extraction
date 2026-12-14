@@ -6,11 +6,15 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 
 import {
-  aimDir, Bot, CLASSES, EYE_HEIGHT, FEET_OFFSET, generateMap, idleInput, Interpolator, lenXZ, MOVE, NavGraph, packInput, Predictor, rng, Sim, SIM_DT,
-  SQUADS, unpackEntities, type Character, type ClassId, type EntityState, type InputState, type PackedInput, type Roster, type Snapshot, type SquadId, type Welcome,
+  ABILITIES, aimDir, Bot, CLASSES, EVENT, EYE_HEIGHT, FEET_OFFSET, generateMap, idleInput, Interpolator, lenXZ, MOVE, muzzleOf, NavGraph, packInput, Predictor, rng, Sim, SIM_DT,
+  SQUADS, unpackEntities, WEAPONS, type Character, type ClassId, type CombatFx, type EntityState, type InputState, type MyCombat, type PackedInput, type Roster, type Snapshot,
+  type SquadId, type Welcome, type WorldState,
 } from '@neon/shared';
 
-import { Avatar } from './avatar';
+import { Avatar, SQUAD_COLORS } from './avatar';
+import { CombatEffects } from './combatfx';
+import { CombatHud } from './combathud';
+import { EventView } from './eventview';
 import { Input } from './input';
 import { TouchControls } from './touch';
 import { connectOffline, connectOnline, serverUrl, withLag, type GameLink, type LinkHandlers } from './link';
@@ -227,7 +231,13 @@ async function boot() {
     }
     for (const [id, a] of actors) if (!ids.has(id)) { a.avatar.dispose(scene); actors.delete(id); }
     renderRoster(r);
+    chud.roster(r);
   };
+  const effects = new CombatEffects(scene);
+  const eventView = new EventView(scene);
+  const chud = new CombatHud(welcome.classId, welcome.squad);
+  const eventPanel = document.getElementById('event')!;
+  const colorOf = (charId: number) => { const a = actors.get(charId); return a ? SQUAD_COLORS[a.squad] : undefined; };
   let rosterSeen: Roster | null = null;
 
   const input = new Input(canvas);
@@ -338,8 +348,14 @@ async function boot() {
 
   // Snapshots: remote operatives go to the interpolation buffer; our own state reconciles the prediction.
   let latestMe: { a: number; me: NonNullable<Snapshot['me']> } | null = null;
+  let myCombat: MyCombat | null = first.c ?? null;
+  let world: WorldState | null = first.w ?? null;
+  let pendingFx: CombatFx[] = [];
   net.onSnap = (s) => {
     interp.push(s.t, unpackEntities(s.e));
+    myCombat = s.c ?? null;
+    world = s.w ?? null;
+    if (s.fx?.length) pendingFx.push(...s.fx);
     // Reconcile once per frame against the newest state: when a slow frame lets several snapshots queue up,
     // replaying the pending inputs for each of them would only make the next frame slower.
     if (s.me && (!latestMe || s.a >= latestMe.a)) latestMe = { a: s.a, me: s.me };
@@ -357,6 +373,38 @@ async function boot() {
   const prevMe = new THREE.Vector3(me.pos.x, me.pos.y, me.pos.z);
   let batch: PackedInput[] = [];
   let batchSeq = 0;
+  let localFireCd = 0;
+
+  /**
+   * Our own shots are drawn the moment we fire (the server's copy of them arrives a round trip later and is
+   * skipped): a tracer from the shoulder to whatever the crosshair ray meets first, plus the recoil kick, which
+   * really moves the aim, so holding the trigger climbs unless you pull down against it.
+   */
+  const localShot = (i: InputState, remote: Map<number, EntityState>) => {
+    const c = myCombat!;
+    const wid = c.weapons[c.slot];
+    const def = WEAPONS[wid];
+    localFireCd = 60 / def.rpm;
+    if (def.kind === 'projectile' || def.charge) return;
+    const from = muzzleOf(me, i.yaw);
+    const d = aimDir(i.yaw, i.pitch);
+    let best = sim.raycast(from, d, def.range, me) ?? def.range;
+    let hit = best < def.range ? 'world' : 'none';
+    for (const e of remote.values()) {
+      if (e.id === me.id || !(e.flags & 1)) continue;
+      const c2 = { x: e.pos.x - from.x, y: e.pos.y - FEET_OFFSET + 1.0 - from.y, z: e.pos.z - from.z };
+      const t = c2.x * d.x + c2.y * d.y + c2.z * d.z;
+      if (t <= 0 || t >= best) continue;
+      const miss = Math.hypot(c2.x - d.x * t, c2.y - d.y * t, c2.z - d.z * t);
+      if (miss < 0.45) { best = t; hit = 'body'; }
+    }
+    effects.shot(from, { x: from.x + d.x * best, y: from.y + d.y * best, z: from.z + d.z * best }, wid, hit, wid === 'rail' ? undefined : 0xfff1b0);
+    if (!auto) {
+      input.pitch = Math.min(1.3, input.pitch + def.recoil.pitch * (0.8 + Math.random() * 0.4));
+      input.yaw += (Math.random() * 2 - 1) * def.recoil.yaw;
+    }
+  };
+  let lastRemote = new Map<number, EntityState>();
 
   window.__neon!.ready = true;
 
@@ -369,9 +417,16 @@ async function boot() {
     // (as much as the server accepts at once) so its timeline keeps close to real time on a software renderer.
     if (latestMe) { predictor.reconcile(latestMe.a, latestMe.me); latestMe = null; }
     const maxSteps = auto ? 30 : 5;
+    input.viewTick = interp.renderTick;
     while (acc >= SIM_DT && steps < maxSteps) {
       prevMe.set(me.pos.x, me.pos.y, me.pos.z);
-      const i = auto ? auto.input(simTime) : input.read();
+      const raw = auto ? { ...auto.input(simTime), viewTick: interp.renderTick } : input.read();
+      // Eliminated: the body stays put (the server ignores movement too, so prediction agrees with it).
+      const dead = !!myCombat && !myCombat.alive;
+      const i: InputState = dead ? { ...idleInput(raw.yaw), pitch: raw.pitch, viewTick: raw.viewTick } : raw;
+      localFireCd = Math.max(0, localFireCd - SIM_DT);
+      const c = myCombat;
+      if (!dead && c && i.fire && localFireCd === 0 && c.reload === 0 && c.ammo[c.slot] > 0 && i.weapon === c.slot && world && net.roster?.phase === 'live') localShot(i, lastRemote);
       const seq = predictor.step(i);
       if (batch.length === 0) batchSeq = seq;
       batch.push(packInput(i));
@@ -398,16 +453,20 @@ async function boot() {
 
     // Draw: us at the predicted position (plus any correction being blended out), everyone else interpolated.
     const remote = interp.sample(real);
+    lastRemote = remote;
     const p = prevMe.clone().lerp(new THREE.Vector3(me.pos.x, me.pos.y, me.pos.z), alpha).add(new THREE.Vector3(predictor.offset.x, predictor.offset.y, predictor.offset.z));
     const view = auto ? auto.view() : { yaw: input.yaw, pitch: input.pitch };
     for (const a of actors.values()) {
       if (a.charId === me.id) {
         a.avatar.update({ speed: lenXZ(me.vel), mode: me.mode, grounded: me.grounded, anchor: me.grappleAnchor }, p, view.yaw, real);
+        const mine = remote.get(me.id);
+        if (mine) a.avatar.status(mine.flags, real, true, true);
         continue;
       }
       const e: EntityState | undefined = remote.get(a.charId);
       a.avatar.root.visible = !!e;
       if (!e) continue;
+      a.avatar.status(e.flags, real, a.squad === welcome.squad);
       const pos = new THREE.Vector3(e.pos.x, e.pos.y, e.pos.z);
       if (a.lastPos && real > 0) a.speed += (Math.hypot(pos.x - a.lastPos.x, pos.z - a.lastPos.z) / real - a.speed) * Math.min(1, real * 10);
       a.lastPos = pos;
@@ -439,6 +498,18 @@ async function boot() {
     moon.target.position.set(p.x, p.y, p.z);
     if (!LOW) rain.update(real, camera.position);
 
+    // Combat effects and the event, then the frame.
+    if (pendingFx.length) {
+      effects.apply(pendingFx, me.id, colorOf);
+      chud.fx(pendingFx, me.id, { x: me.pos.x, z: me.pos.z, yaw: view.yaw });
+      pendingFx = [];
+    }
+    effects.update(real);
+    eventView.update(world, real, welcome.squad);
+    eventPanel.classList.toggle('hidden', !world);
+    chud.update(real, myCombat, world, camera);
+    crosshair.classList.toggle('hidden', !!myCombat && !myCombat.alive);
+
     if (!NO_RENDER || auto?.finished) composer.render();
     scaler.sample(real);
 
@@ -458,15 +529,40 @@ async function boot() {
       if (canMantle) cues.push(['Space', 'Mantle']);
       else if (canSlide) cues.push(['C', 'Slide']);
     }
+    // The vault and the core.
+    let canInteract = false, canOverclock = false;
+    const alive = !myCombat || myCombat.alive;
+    if (world && alive) {
+      const f = { x: me.pos.x, y: me.pos.y - FEET_OFFSET, z: me.pos.z };
+      const near = (q: { x: number; y: number; z: number }, r: number) => Math.hypot(q.x - f.x, q.y - f.y, q.z - f.z) <= r;
+      if (world.stage === 'locked' && near(world.vault, EVENT.vaultRadius)) { cues.unshift(['F', world.contested ? 'Contested: clear the vault' : 'Hold to decrypt']); canInteract = true; }
+      if (world.stage === 'open' && near(world.vault, EVENT.vaultRadius)) {
+        cues.unshift(['F', 'Take the Data Core']);
+        canInteract = true;
+        if (world.openSquad === welcome.squad && !world.overclocked) { cues.unshift(['G', 'Overclock Surge: +45 s, double payout']); canOverclock = true; }
+      }
+      if (world.stage === 'dropped' && near(world.core, EVENT.pickupRadius)) { cues.unshift(['F', 'Pick up the Data Core']); canInteract = true; }
+    }
+    const c = myCombat;
+    const needReload = !!c && c.alive && c.reload === 0 && c.ammo[c.slot] === 0 && c.reserve[c.slot] > 0;
+    if (needReload) cues.unshift(['R', 'Reload']);
+    if (c?.carrier) cues.push(['', 'Carrying the core: no grapple, position pinged every 8 s']);
     if (me.mode === 'grapple') crosshair.classList.remove('lock');
+    if (!alive) cues.length = 0;
     const key = cues.map((w) => w.join(':')).join('|');
     if (key !== promptKey) {
       promptKey = key;
       // On touch screens the matching button lights up, so the prompt is just the action.
-      const touchKey: Record<string, string> = { E: 'Hook', Space: 'Jump', C: 'Slide' };
-      prompts.innerHTML = cues.map(([k, label]) => `<div class="p"><kbd>${touchOn ? touchKey[k] ?? k : k}</kbd>${label.toUpperCase()}</div>`).join('');
+      const touchKey: Record<string, string> = { E: 'Hook', Space: 'Jump', C: 'Slide', F: 'Use', G: 'Surge', R: 'Reload' };
+      prompts.innerHTML = cues.map(([k, label]) => `<div class="p">${k ? `<kbd>${touchOn ? touchKey[k] ?? k : k}</kbd>` : ''}${label.toUpperCase()}</div>`).join('');
     }
-    if (touchOn) touch.show({ grappleCooldown: me.grappleCooldown / MOVE.grappleCooldown, canHook, canSlide, canMantle, grappling: me.mode === 'grapple' });
+    if (touchOn) {
+      touch.show({
+        grappleCooldown: me.grappleCooldown / MOVE.grappleCooldown, canHook, canSlide, canMantle, grappling: me.mode === 'grapple',
+        abilityCooldown: c ? (c.ability > 0 ? 0 : c.cooldown / ABILITIES[welcome.classId].cooldown) : 0, abilityReady: !!c && c.alive && c.cooldown === 0 && c.ability === 0,
+        canInteract, needReload, canOverclock,
+      });
+    }
 
     // HUD.
     hud.speed.textContent = speed.toFixed(1);

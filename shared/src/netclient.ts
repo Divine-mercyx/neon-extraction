@@ -74,6 +74,8 @@ export class Interpolator {
   private snaps: { t: number; ents: Map<number, EntityState> }[] = [];
   /** Estimated current server tick (fractional), advanced by local time and nudged towards arrivals. */
   private clock = -1;
+  /** Server tick (fractional) of what the last sample showed: sent with inputs for lag-compensated shots. */
+  renderTick = 0;
   holds = 0; // frames where the render time ran past the newest snapshot (buffer underrun)
   frames = 0;
   received = 0;
@@ -98,6 +100,7 @@ export class Interpolator {
     this.clock += (latest - this.clock) * Math.min(1, dt * 2); // drift correction
     let rt = this.clock - INTERP_DELAY_TICKS;
     if (rt > latest) { rt = latest; this.holds++; }
+    this.renderTick = rt;
     let i = this.snaps.length - 1;
     while (i > 0 && this.snaps[i - 1]!.t > rt) i--;
     const b = this.snaps[i]!;

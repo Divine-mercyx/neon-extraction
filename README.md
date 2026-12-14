@@ -10,7 +10,7 @@ Colyseus, following the *Neon Extraction Master GDD & Technical Specification v2
 |---|---|---|
 | 1. Core & physics | Monorepo, procedural rooftop arena, PBR materials, Rapier character controller with sprint, slide, jump, mantle, grapple and jump pads | **Done** |
 | 2. Netcode & bots | Colyseus rooms, 4-squad assignment, client-side prediction, utility-AI squad pathfinding | **Done** |
-| 3. Combat & event | 3 classes, 5 weapons, hitscan/projectile ballistics, Data Vault event, turrets, drones, mech, containment grid, extraction | Next |
+| 3. Combat & event | 3 classes, 5 weapons, hitscan/projectile ballistics, Data Vault event, turrets, drones, mech, containment grid, extraction | **Done** |
 | 4. Realism & UI | Rigged .glb models, SSAO, HRTF audio, full HUD, localStorage progression and save codes | Planned |
 
 ## Run it
@@ -27,14 +27,40 @@ the page. URL options: `?server=ws://host:2567` (or `VITE_SERVER_URL` at build t
 `?lag=150&jitter=50` (simulate a bad connection).
 
 Controls: **WASD** move · **mouse** look · **Shift** sprint · **C / Ctrl** slide (while sprinting) ·
-**Space** jump (at a ledge: mantle) · **E / Q / right mouse** grapple, press again or jump to let go.
+**Space** jump (at a ledge: mantle) · **E / right mouse** grapple, press again or jump to let go ·
+**left mouse** fire · **R** reload · **1 / 2** primary / secondary · **Q** class ability · **F** interact (decrypt,
+take the core) · **G** overclock the vault (in the 0.75 s after it opens).
 **[ / ]** brightness (also a slider on the start card) · **H** hide the key legend.
 
 Prompts under the crosshair show what you can do right now (grapple when the crosshair is on something in reach,
 slide at speed, mantle at a ledge). On phones and tablets the game uses on-screen controls: a movement stick on the
 left (push it to the rim to sprint), drag on the right to look, and round Jump, Slide, Hook and Sprint buttons that
-light up when that move is possible. Switch schemes on the start card, or force one with `?touch=1` / `?touch=0`.
+light up when that move is possible, plus Fire, Skill (with a cooldown wedge), Use, Reload and weapon-swap
+buttons; an Overclock button appears only while the vault can be overclocked. Switch schemes on the start card, or force one with `?touch=1` / `?touch=0`.
 Glowing rings are pneumatic jump pads; the ones in the streets launch you back onto the roofs.
+
+## The match
+
+Eight minutes, four squads of three. Times are match time after the drop.
+
+| Time | What happens |
+|---|---|
+| 0:30 | The Data Vault crashes onto a central roof. Stand at it and hold **F** for 25 s to decrypt; a second squad at the vault contests it, and a squad that takes over starts from zero. Turrets and drones guard it, and the Aegis mech walks the roofs around it. |
+| on open | Take the core with **F**, or press **G** first to overclock: 45 s surge, your squad is revealed to everyone, payout doubled. |
+| carrying | The carrier can't grapple and pulses their position every 8 s. The core drops when the carrier dies or lands on the street; on the street it returns to the vault after 5 s (15 s on a walkway). |
+| 5:30–7:30 | The containment grid closes from 400 m across to 220 m; outside it you take 25 damage a second. |
+| 6:30 | Two extraction zones open on opposite outer roofs. Hold the core in one for 15 s to extract and win. |
+| 8:00 | Time. The squad with the most points wins; results show for 15 s and the next match starts. |
+
+Dead operatives redeploy after 12 s on their squad's outermost roof inside the grid. Points: kill 100, decrypt 500,
+schematic 750, machine 150, extraction 2000 (4000 overclocked).
+
+**Classes:** Enforcer (Aegis Shield, a frontal barrier) · Netrunner (Breach Pulse: hacks turrets and drones within 25 m
+for 12 s, glitches the mech and enemy HUDs) · Ghost (Cloak; visible only within 8 m).
+**Weapons:** M-88 Kestrel rifle, Vektor-9 smart SMG, SG-12 Breacher shotgun, VX-4 Rail Lance (hitscan with head,
+body and limb zones and falloff) and the M-40 Thumper launcher (bouncing grenade with a timed fuse and splash).
+Hits are server-authoritative with lag compensation: the server rewinds other operatives to what you saw (up to
+250 ms). Shots leave from the shoulder on the crosshair line, so they land where the crosshair points.
 
 ## Netcode
 
@@ -125,6 +151,13 @@ pnpm build && pnpm --filter @neon/client e2e   # browser runs against the server
 - **Bot tests**: every walkway, grapple and climb link on the map is driven by a bot and must arrive without
   clipping; three two-minute matches of 12 bots must have no clipping or falls, under 3% of time on the street,
   every bot crossing at least three roofs and followers within 20 m of their leader over 85% of the time.
+- **Combat tests**: hitscan zones and falloff, lag-compensated rewind, reload, cooldowns, shield and cloak,
+  grenade bounce and splash.
+- **Event tests** and **bot-vs-bot matches**: decrypt, contest and takeover, overclock, core drop and recall, grid
+  damage, turret fire; then three whole 8-minute matches of 12 bots (seeds 1337, 42, 9001) that must reach a
+  win by extraction or the time limit, with kills, machines destroyed and core handoffs. Latest run: seed 1337
+  extracted at 6:45, the other two went to time after many core handoffs; 70–106 kills and all 6 machines
+  destroyed per match.
 - **Server test**: four real Colyseus clients join one room: same seed, squads as requested, 8 bots after staging,
   every input acknowledged in order, identical snapshots for all, bot takeover when a player leaves.
 - **Browser runs** (`?autotest`, against the real server): the player sprints, slides, jumps and grapples, then the

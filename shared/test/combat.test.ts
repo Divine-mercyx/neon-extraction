@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import {
-  ABILITIES, Combat, EYE_HEIGHT, FEET_OFFSET, REDEPLOY_SECONDS, WEAPONS, falloff, idleInput, rng,
+  ABILITIES, Combat, FEET_OFFSET, REDEPLOY_SECONDS, WEAPONS, falloff, idleInput, muzzleOf, rng,
   type Character, type ClassId, type Fighter, type InputState, type Sim, type SquadId,
 } from '../src';
 import { makeSim } from './helpers';
@@ -31,9 +31,15 @@ function setup(cls: [ClassId, ClassId] = ['enforcer', 'enforcer'], squads: [Squa
 
 /** Yaw and pitch from a shooter's eye to a point. */
 function aimAt(f: Fighter, p: { x: number; y: number; z: number }) {
-  const eye = { x: f.char.pos.x, y: f.char.pos.y - FEET_OFFSET + EYE_HEIGHT, z: f.char.pos.z };
-  const dx = p.x - eye.x, dy = p.y - eye.y, dz = p.z - eye.z;
-  return { yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)) };
+  // Rounds leave from the shoulder, which moves with the yaw: a few fixed-point passes converge.
+  let yaw = 0, pitch = 0;
+  for (let k = 0; k < 4; k++) {
+    const m = muzzleOf(f.char, yaw);
+    const dx = p.x - m.x, dy = p.y - m.y, dz = p.z - m.z;
+    yaw = Math.atan2(-dx, -dz);
+    pitch = Math.atan2(dy, Math.hypot(dx, dz));
+  }
+  return { yaw, pitch };
 }
 const feetY = (f: Fighter) => f.char.pos.y - FEET_OFFSET;
 const chest = (f: Fighter) => ({ x: f.char.pos.x, y: feetY(f) + 1.0, z: f.char.pos.z });

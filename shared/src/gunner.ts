@@ -1,5 +1,5 @@
 import { CLASSES, GRAVITY } from './constants';
-import { ABILITIES, chestOf, dist, eyeOf, feet, WEAPONS, type Combat, type Fighter } from './combat';
+import { ABILITIES, chestOf, dist, eyeOf, feet, muzzleOf, WEAPONS, type Combat, type Fighter } from './combat';
 import type { Machine, VaultEvent } from './event';
 import type { Rng } from './rng';
 import type { InputState } from './sim';
@@ -84,7 +84,7 @@ export class Gunner {
     this.err.yaw *= settle;
     this.err.pitch *= settle;
 
-    const eye = eyeOf(me.char);
+    const eye = muzzleOf(me.char, this.yaw);
     const aimPt = foe.kind === 'op' ? chestOf(foe.f.char) : foe.m.spheres[0]!.c;
     const d = dist(eye, aimPt);
 

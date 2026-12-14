@@ -73,7 +73,7 @@ export class Input {
       reload: k('KeyR') || !!t?.reload,
       ability: k('KeyQ') || !!t?.ability,
       interact: k('KeyF') || !!t?.interact,
-      overclock: k('KeyG'),
+      overclock: k('KeyG') || !!t?.overclock,
       weapon: this.weapon,
       viewTick: this.viewTick,
     };

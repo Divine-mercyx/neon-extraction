@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-import { FEET_OFFSET, type MoveMode, type SquadId, type Vec3 } from '@neon/shared';
+import { FEET_OFFSET, FLAG_ALIVE, FLAG_CARRIER, FLAG_CLOAK, FLAG_REVEALED, FLAG_SHIELD, type MoveMode, type SquadId, type Vec3 } from '@neon/shared';
 
 /** What the avatar needs to pose itself; built from the predicted local player or an interpolated remote one. */
 export interface AvatarPose { speed: number; mode: MoveMode; grounded: boolean; anchor: Vec3 | null }
@@ -20,6 +20,13 @@ export class Avatar {
   private readonly rope: THREE.Line;
   private phase = 0;
   private lean = 0;
+  private readonly materials: THREE.MeshStandardMaterial[] = [];
+  private readonly shield: THREE.Mesh;
+  private readonly core: THREE.Mesh;
+  private readonly marker: THREE.Mesh;
+  private fall = 0;
+  private opacity = 1;
+  private spin = 0;
 
   dispose(scene: THREE.Object3D) {
     scene.remove(this.root, this.rope);
@@ -82,6 +89,27 @@ export class Avatar {
 
     this.body.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     this.root.add(this.body);
+    this.materials.push(armour, cloth, accent, gun);
+
+    // Aegis shield: a curved, translucent barrier in front of the Enforcer.
+    const shieldGeo = new THREE.CylinderGeometry(1.4, 1.4, 2.3, 24, 1, true, -0.55, 1.1);
+    this.shield = new THREE.Mesh(shieldGeo, new THREE.MeshBasicMaterial({ color: 0x7fe9ff, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.shield.rotation.y = Math.PI; // the open arc faces -z, where the operative looks
+    this.shield.position.set(0, 1.15, 0.3);
+    this.shield.visible = false;
+    this.root.add(this.shield);
+    // The Data Core rides above the carrier's pack.
+    this.core = new THREE.Mesh(new THREE.OctahedronGeometry(0.22), new THREE.MeshBasicMaterial({ color: 0xffd23f }));
+    this.core.position.set(0, 2.3, 0);
+    this.core.visible = false;
+    this.root.add(this.core);
+    // A small squad-coloured chevron over teammates' heads, so friends are easy to tell apart at a glance.
+    this.marker = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.24, 4), new THREE.MeshBasicMaterial({ color: SQUAD_COLORS[squad], depthTest: false, transparent: true, opacity: 0.85 }));
+    this.marker.rotation.x = Math.PI;
+    this.marker.position.y = 2.15;
+    this.marker.renderOrder = 10;
+    this.marker.visible = false;
+    this.root.add(this.marker);
 
     this.rope = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineBasicMaterial({ color: SQUAD_COLORS[squad] }));
     this.rope.frustumCulled = false;
@@ -89,6 +117,29 @@ export class Avatar {
   }
 
   get grappleLine() { return this.rope; }
+
+  /**
+   * Combat state from the snapshot flags: lying down when eliminated, the shield, the cloak (a faint shimmer, or
+   * fully drawn while revealed) and the Data Core.
+   */
+  status(flags: number, dt: number, friendly: boolean, self = false) {
+    const alive = (flags & FLAG_ALIVE) !== 0;
+    this.fall += ((alive ? 0 : 1) - this.fall) * Math.min(1, dt * 6);
+    this.root.rotation.x = -this.fall * Math.PI * 0.48;
+    this.shield.visible = alive && (flags & FLAG_SHIELD) !== 0;
+    const cloaked = alive && (flags & FLAG_CLOAK) !== 0 && (flags & FLAG_REVEALED) === 0;
+    const want = cloaked ? (friendly ? 0.35 : 0.08) : 1;
+    this.opacity += (want - this.opacity) * Math.min(1, dt * 8);
+    const transparent = this.opacity < 0.99;
+    for (const m of this.materials) {
+      if (m.transparent !== transparent) { m.transparent = transparent; m.needsUpdate = true; }
+      m.opacity = this.opacity;
+    }
+    this.core.visible = alive && (flags & FLAG_CARRIER) !== 0;
+    this.spin += dt * 3;
+    this.core.rotation.y = this.spin;
+    this.marker.visible = friendly && alive && !self;
+  }
 
   /** Pose the avatar. `pos` is the capsule centre to draw at. */
   update(c: AvatarPose, pos: THREE.Vector3, yaw: number, dt: number) {
