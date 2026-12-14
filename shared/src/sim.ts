@@ -312,8 +312,8 @@ export class Sim {
     if (jumped) c.vel.y = Math.max(c.vel.y, MOVE.jumpVelocity);
   }
 
-  /** Height of a climbable ledge in front of the character, above its feet, or null. */
-  private findLedge(c: Character, fwd: Vec3): number | null {
+  /** Height of a climbable ledge in front of the character, above its feet, or null. (The HUD uses it for prompts.) */
+  findLedge(c: Character, fwd: Vec3): number | null {
     const feetY = c.pos.y - FEET_OFFSET;
     const chest = v3(c.pos.x, feetY + 0.9, c.pos.z);
     const wall = this.raycast(chest, fwd, CAPSULE_RADIUS + 0.55, c);

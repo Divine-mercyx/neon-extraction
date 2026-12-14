@@ -12,6 +12,7 @@ import {
 
 import { Avatar } from './avatar';
 import { Input } from './input';
+import { TouchControls } from './touch';
 import { connectOffline, connectOnline, serverUrl, withLag, type GameLink, type LinkHandlers } from './link';
 import { Rain } from './rain';
 import { buildWorld } from './world';
@@ -60,6 +61,16 @@ declare global {
 }
 window.__neon = { ready: false, done: false };
 
+/** localStorage that never throws (private windows, blocked storage). */
+const prefs = {
+  get(k: string) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k: string, v: string) { try { localStorage.setItem(k, v); } catch { /* not remembered */ } },
+};
+function loadBrightness() {
+  const saved = Number(prefs.get('neon.brightness'));
+  const b = { value: saved >= 0.6 && saved <= 2.2 ? saved : 1, set(v: number) { b.value = Math.round(Math.min(2.2, Math.max(0.6, v)) * 10) / 10; prefs.set('neon.brightness', String(b.value)); } };
+  return b;
+}
 const status = (text: string) => { document.getElementById('go')!.textContent = text; };
 
 /** Everything that arrives from the match, gathered before and after the world is built. */
@@ -157,14 +168,18 @@ async function boot() {
   renderer.setPixelRatio(Math.min(devicePixelRatio, MAX_PIXEL_RATIO));
   renderer.setSize(innerWidth, innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  const brightness = loadBrightness();
+  const BASE_EXPOSURE = 1.55;
+  renderer.toneMappingExposure = BASE_EXPOSURE * brightness.value;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = !LOW;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x070a14);
-  scene.fog = new THREE.FogExp2(0x0b1020, 0.0065);
+  // Night, but a readable one: a blue-grey sky glow and lighter haze rather than black, so roofs, ledges and
+  // other operatives stand out from the background.
+  scene.background = new THREE.Color(0x111a30);
+  scene.fog = new THREE.FogExp2(0x1a2540, 0.0048);
 
   // Environment map from a small scene of neon panels, so wet asphalt and steel reflect coloured light.
   const envScene = new THREE.Scene();
@@ -178,10 +193,11 @@ async function boot() {
   panel(0xff2bd6, 10, 2, 0, 6); panel(0x19e6ff, -10, 3, 4, 7); panel(0x7c4dff, 0, 4, -10, 6); panel(0xffd23f, 4, 1, 10, 3); panel(0x223355, 0, 12, 0, 18);
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(envScene, 0.04).texture;
-  scene.environmentIntensity = 0.6;
+  scene.environmentIntensity = 1.0;
 
-  const hemi = new THREE.HemisphereLight(0x2a3a66, 0x0a0a12, 0.6);
-  const moon = new THREE.DirectionalLight(0x9fb8ff, 1.1);
+  const hemi = new THREE.HemisphereLight(0x6f86c4, 0x2a2438, 1.7);
+  const ambient = new THREE.AmbientLight(0x3c4a70, 0.6);
+  const moon = new THREE.DirectionalLight(0xb4c8ff, 2.2);
   moon.castShadow = !LOW;
   moon.shadow.mapSize.set(2048, 2048);
   moon.shadow.camera.left = moon.shadow.camera.bottom = -45;
@@ -190,7 +206,7 @@ async function boot() {
   moon.shadow.camera.far = 220;
   moon.shadow.bias = -0.0004;
   moon.shadow.normalBias = 0.03;
-  scene.add(hemi, moon, moon.target);
+  scene.add(hemi, ambient, moon, moon.target);
 
   buildWorld(map, scene);
   const rain = new Rain();
@@ -236,8 +252,74 @@ async function boot() {
   const start = document.getElementById('start')!;
   status(AUTOTEST ? 'Autotest running…' : 'Click to deploy');
   if (AUTOTEST) start.classList.add('hidden');
-  start.addEventListener('click', () => { start.classList.add('hidden'); void canvas.requestPointerLock(); });
-  document.addEventListener('pointerlockchange', () => { if (!input.locked && !AUTOTEST) start.classList.remove('hidden'); });
+  // Control scheme: on-screen touch controls on phones and tablets (or when chosen), keyboard and mouse otherwise.
+  const touch = new TouchControls(document.body);
+  const forced = params.get('touch');
+  let touchOn = forced === '1' ? true : forced === '0' ? false : prefs.get('neon.touch') !== null ? prefs.get('neon.touch') === '1' : matchMedia('(pointer: coarse)').matches;
+  const ctlKeys = document.getElementById('ctl-keys')!;
+  const ctlTouch = document.getElementById('ctl-touch')!;
+  const setTouch = (on: boolean) => {
+    touchOn = on && !AUTOTEST;
+    input.touch = touchOn ? touch : null;
+    touch.visible = touchOn && start.classList.contains('hidden');
+    document.body.classList.toggle('touch', touchOn);
+    ctlKeys.classList.toggle('on', !touchOn);
+    ctlTouch.classList.toggle('on', touchOn);
+    status(AUTOTEST ? 'Autotest running…' : touchOn ? 'Tap to deploy' : 'Click to deploy');
+  };
+  for (const [b, on] of [[ctlKeys, false], [ctlTouch, true]] as const) {
+    b.addEventListener('click', (e) => { e.stopPropagation(); prefs.set('neon.touch', on ? '1' : '0'); setTouch(on); });
+  }
+  setTouch(touchOn);
+  const showMenu = () => { start.classList.remove('hidden'); touch.visible = false; };
+  touch.onMenu = showMenu;
+  start.addEventListener('click', () => {
+    start.classList.add('hidden');
+    if (touchOn) {
+      touch.visible = true;
+      // Phones: go full screen in landscape where the browser allows it.
+      void document.documentElement.requestFullscreen?.().then(() => (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape')).catch(() => undefined);
+    } else void canvas.requestPointerLock();
+  });
+  document.addEventListener('pointerlockchange', () => { if (!input.locked && !AUTOTEST && !touchOn) showMenu(); });
+
+  // Brightness (slider on the start card, [ and ] in game) and the key legend (H), both remembered.
+  const slider = document.getElementById('brightness') as HTMLInputElement;
+  const sliderVal = document.getElementById('brightness-val')!;
+  const toast = document.getElementById('toast')!;
+  let toastTimer = 0;
+  const showToast = (text: string) => {
+    toast.textContent = text;
+    toast.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => toast.classList.add('hidden'), 1400);
+  };
+  const setBrightness = (v: number, announce: boolean) => {
+    brightness.set(v);
+    renderer.toneMappingExposure = BASE_EXPOSURE * brightness.value;
+    slider.value = String(brightness.value);
+    sliderVal.textContent = `${Math.round(brightness.value * 100)}%`;
+    if (announce) showToast(`BRIGHTNESS ${Math.round(brightness.value * 100)}%`);
+  };
+  setBrightness(brightness.value, false);
+  slider.addEventListener('input', () => setBrightness(Number(slider.value), false));
+  slider.addEventListener('click', (e) => e.stopPropagation()); // don't deploy when dragging the slider
+  const keysPanel = document.getElementById('keys')!;
+  const keysHidden = prefs.get('neon.keysHidden') === '1';
+  keysPanel.classList.toggle('hidden', keysHidden || AUTOTEST);
+  addEventListener('keydown', (e) => {
+    if (e.repeat) return;
+    if (e.code === 'BracketRight' || e.code === 'Equal') setBrightness(brightness.value + 0.1, true);
+    else if (e.code === 'BracketLeft' || e.code === 'Minus') setBrightness(brightness.value - 0.1, true);
+    else if (e.code === 'KeyH') {
+      const hide = !keysPanel.classList.contains('hidden');
+      keysPanel.classList.toggle('hidden', hide);
+      prefs.set('neon.keysHidden', hide ? '1' : '0');
+    }
+  });
+  const prompts = document.getElementById('prompts')!;
+  const crosshair = document.querySelector('.crosshair')!;
+  let promptKey = '';
 
   const auto = AUTOTEST ? autotest(sim, me, map.spawns.find((s) => s.squad === welcome.squad)!.yaw, welcome.seed) : null;
 
@@ -359,6 +441,32 @@ async function boot() {
 
     if (!NO_RENDER || auto?.finished) composer.render();
     scaler.sample(real);
+
+    // Context prompts under the crosshair, like a console shooter: only what can be done right now.
+    const cues: [string, string][] = [];
+    let canHook = false, canMantle = false, canSlide = false;
+    if (me.mode === 'grapple') cues.push(['E', 'Let go'], ['Space', 'Jump off']);
+    else {
+      const eye = { x: me.pos.x, y: me.pos.y - FEET_OFFSET + EYE_HEIGHT, z: me.pos.z };
+      const hit = me.grappleCooldown === 0 ? sim.raycast(eye, aim, MOVE.grappleRange * CLASSES[me.classId].grappleRange, me) : null;
+      canHook = hit !== null && hit > 2;
+      crosshair.classList.toggle('lock', canHook);
+      if (canHook) cues.push(['E', 'Grapple']);
+      const fwd = { x: -Math.sin(view.yaw), y: 0, z: -Math.cos(view.yaw) };
+      canMantle = sim.findLedge(me, fwd) !== null;
+      canSlide = !canMantle && me.grounded && me.mode === 'ground' && speed >= MOVE.slideMinSpeed && me.slideCooldown === 0;
+      if (canMantle) cues.push(['Space', 'Mantle']);
+      else if (canSlide) cues.push(['C', 'Slide']);
+    }
+    if (me.mode === 'grapple') crosshair.classList.remove('lock');
+    const key = cues.map((w) => w.join(':')).join('|');
+    if (key !== promptKey) {
+      promptKey = key;
+      // On touch screens the matching button lights up, so the prompt is just the action.
+      const touchKey: Record<string, string> = { E: 'Hook', Space: 'Jump', C: 'Slide' };
+      prompts.innerHTML = cues.map(([k, label]) => `<div class="p"><kbd>${touchOn ? touchKey[k] ?? k : k}</kbd>${label.toUpperCase()}</div>`).join('');
+    }
+    if (touchOn) touch.show({ grappleCooldown: me.grappleCooldown / MOVE.grappleCooldown, canHook, canSlide, canMantle, grappling: me.mode === 'grapple' });
 
     // HUD.
     hud.speed.textContent = speed.toFixed(1);

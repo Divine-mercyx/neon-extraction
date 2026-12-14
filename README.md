@@ -28,6 +28,12 @@ the page. URL options: `?server=ws://host:2567` (or `VITE_SERVER_URL` at build t
 
 Controls: **WASD** move · **mouse** look · **Shift** sprint · **C / Ctrl** slide (while sprinting) ·
 **Space** jump (at a ledge: mantle) · **E / Q / right mouse** grapple, press again or jump to let go.
+**[ / ]** brightness (also a slider on the start card) · **H** hide the key legend.
+
+Prompts under the crosshair show what you can do right now (grapple when the crosshair is on something in reach,
+slide at speed, mantle at a ledge). On phones and tablets the game uses on-screen controls: a movement stick on the
+left (push it to the rim to sprint), drag on the right to look, and round Jump, Slide, Hook and Sprint buttons that
+light up when that move is possible. Switch schemes on the start card, or force one with `?touch=1` / `?touch=0`.
 Glowing rings are pneumatic jump pads; the ones in the streets launch you back onto the roofs.
 
 ## Netcode
