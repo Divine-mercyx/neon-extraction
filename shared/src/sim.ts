@@ -76,7 +76,7 @@ export interface CharState {
 }
 
 /** Rotation quaternion for an axis-aligned rotation. */
-function quat(rot: Box['rot']) {
+export function boxRotation(rot: Box['rot']) {
   if (!rot) return { x: 0, y: 0, z: 0, w: 1 };
   const s = Math.sin(rot.angle / 2);
   return rot.axis === 'x' ? { x: s, y: 0, z: 0, w: Math.cos(rot.angle / 2) } : { x: 0, y: 0, z: s, w: Math.cos(rot.angle / 2) };
@@ -101,7 +101,7 @@ export class Sim {
     this.world = new R.World({ x: 0, y: -GRAVITY, z: 0 });
     const fixed = this.world.createRigidBody(R.RigidBodyDesc.fixed());
     for (const b of map.boxes) {
-      const desc = R.ColliderDesc.cuboid(b.half.x, b.half.y, b.half.z).setTranslation(b.center.x, b.center.y, b.center.z).setRotation(quat(b.rot)).setCollisionGroups(WORLD_GROUP);
+      const desc = R.ColliderDesc.cuboid(b.half.x, b.half.y, b.half.z).setTranslation(b.center.x, b.center.y, b.center.z).setRotation(boxRotation(b.rot)).setCollisionGroups(WORLD_GROUP);
       this.world.createCollider(desc, fixed);
     }
     this.controller = this.world.createCharacterController(0.03);

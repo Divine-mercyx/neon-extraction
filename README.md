@@ -11,7 +11,7 @@ Colyseus, following the *Neon Extraction Master GDD & Technical Specification v2
 | 1. Core & physics | Monorepo, procedural rooftop arena, PBR materials, Rapier character controller with sprint, slide, jump, mantle, grapple and jump pads | **Done** |
 | 2. Netcode & bots | Colyseus rooms, 4-squad assignment, client-side prediction, utility-AI squad pathfinding | **Done** |
 | 3. Combat & event | 3 classes, 5 weapons, hitscan/projectile ballistics, Data Vault event, turrets, drones, mech, containment grid, extraction | **Done** |
-| 4. Realism & UI | Rigged .glb models, SSAO, HRTF audio, full HUD, localStorage progression and save codes | Planned |
+| 4. Realism & UI | Rigged CC0 .glb operative with layered animation and ragdolls, SSAO, damage post-effects, HRTF audio, radar and glass HUD, localStorage progression with side-grade loadouts and save codes | **Done** |
 
 ## Run it
 
@@ -30,7 +30,7 @@ Controls: **WASD** move · **mouse** look · **Shift** sprint · **C / Ctrl** sl
 **Space** jump (at a ledge: mantle) · **E / right mouse** grapple, press again or jump to let go ·
 **left mouse** fire · **R** reload · **1 / 2** primary / secondary · **Q** class ability · **F** interact (decrypt,
 take the core) · **G** overclock the vault (in the 0.75 s after it opens).
-**[ / ]** brightness (also a slider on the start card) · **H** hide the key legend.
+**[ / ]** brightness (also a slider on the start card) · **M** sound on/off · **H** hide the key legend.
 
 Prompts under the crosshair show what you can do right now (grapple when the crosshair is on something in reach,
 slide at speed, mantle at a ledge). On phones and tablets the game uses on-screen controls: a movement stick on the
@@ -38,6 +38,32 @@ left (push it to the rim to sprint), drag on the right to look, and round Jump, 
 light up when that move is possible, plus Fire, Skill (with a cooldown wedge), Use, Reload and weapon-swap
 buttons; an Overclock button appears only while the vault can be overclocked. Switch schemes on the start card, or force one with `?touch=1` / `?touch=0`.
 Glowing rings are pneumatic jump pads; the ones in the streets launch you back onto the roofs.
+
+## Armoury and progression
+
+Every match pays credits: 150 for playing, 60 per kill, a tenth of your score, 400 for a win and 600 for an
+extraction. Spend them in the **Armoury** (button on the start card) on attachments, cyberware and operative skins.
+Everything is a *side-grade*: each item gives something and costs something, so a new player is never outgunned.
+
+| Item | Price | Gain | Cost |
+|---|---|---|---|
+| Suppressed barrel | 1200 | shots don't show you on enemy radar, quieter | 10% less range |
+| Heavy barrel | 1200 | 15% more range | 12% more recoil |
+| Extended mag | 1200 | 25% bigger magazine | 15% slower reload |
+| Speed loader | 1200 | 20% faster reload | 15% smaller magazine |
+| Compensator | 1200 | 18% less recoil | slightly wider spread |
+| Subdermal plating | 1800 | +20 armour | ability cooldowns 15% longer |
+| Reflex booster | 1800 | ability cooldowns 15% shorter | −15 armour |
+| Kinetic dampers | 1800 | 30% less explosive damage | ability cooldowns 10% longer |
+| Finishes (Chrome, Carbon weave, Ash, Dune) | 900 | looks only | — |
+
+The attachment applies to your primary weapon. Nothing changes movement, so prediction stays exact. The server
+checks the loadout and skin you join with and ignores anything it doesn't know. Changes apply on your next deploy.
+
+The profile lives in `localStorage` (`neon_extraction_profile_v1`): credits, unlocks, equipped items and career
+stats (matches, wins, extractions, kills, deaths, shots and hits). **Export** gives a save code
+(`NX1.` + Base64 + a checksum) that **Import** restores on another browser. Because every item is a side-grade,
+unlocks are kept on your device and not checked against an account.
 
 ## The match
 
@@ -112,7 +138,15 @@ client/   Three.js renderer, input, camera, HUD
   src/link.ts        online (Colyseus) and offline (in-page match) connections, simulated lag
   src/world.ts       map → merged meshes with world-scale UVs, neon signs, pads, lights, skyline
   src/textures.ts    procedural PBR texture sets (albedo, normal, roughness, emissive)
-  src/avatar.ts      stand-in operative (replaced by rigged .glb in Milestone 4)
+  src/operative.ts   loads the rigged .glb, splits clips into upper/lower body layers, aim offsets, recoil
+  src/avatar.ts      operative: rig, visor, pack, weapon in hand, chevron and health bar, ragdoll on death
+  src/ragdoll.ts     client-side Rapier ragdolls (11 capsules, joints) driven by the killing hit
+  src/weapons.ts     procedural weapon models with muzzle and ejection points
+  src/post.ts        damage pass (chromatic aberration, red edge, glitch tearing) and AO settings
+  src/audio.ts       procedural Web Audio sounds with HRTF panning, distance filtering and reverb
+  src/radar.ts       radar: squad, pinged enemies, machines, zones, vault and core
+  src/profile.ts     localStorage profile, rewards, save codes; profileui.ts is the Armoury
+  scripts/build-models.mjs  builds public/models/operative.glb from the CC0 source
   src/main.ts        renderer, post-processing, fixed-step loop, camera, HUD, autotest
   e2e/run.mjs        browser verification against the real server: 3 viewports, then 4 clients in one match
 ```
@@ -127,8 +161,27 @@ same rules.
 - Environment map built from neon panels (PMREM), so puddles and steel reflect coloured light.
 - ACES filmic tone mapping, exponential fog, soft shadows from a moon light that follows the player, rain.
 - Selective-looking bloom (UnrealBloomPass with a high threshold) on neon signs, pads, visors and lit windows.
+- Ground-truth ambient occlusion (GTAOPass) darkens corners, ledges and contact points; off at `?quality=low`
+  or with `?ao=0`, and switched off automatically if the frame rate stays low at the lowest render scale.
+- Damage effects: chromatic aberration, a red screen edge and glitch tearing (when a Netrunner's pulse hits you).
+- Operatives: a rigged, animated CC0 mannequin (see `client/public/models/CREDITS.md`) with skin, squad-coloured
+  trims and a glowing visor. Legs follow movement (walk, jog, sprint, crouch, jump, land) while the upper body
+  aims, fires and reloads; the aim pose bends with the look pitch, and the free arm reaches for the grapple anchor.
+  On death a ragdoll falls away from the killing hit (an animation at `?quality=low`). Brass ejects from every shot.
 - Dynamic resolution: when frames take longer than the 60 FPS budget, the render scale drops (down to half) and
   climbs back when there is headroom.
+
+## Audio
+
+All sounds are generated in the browser with Web Audio (no audio files): gunshots per weapon, the rail charge,
+footsteps, landings, the grapple, explosions, impacts, abilities and hit/kill markers. Each sound is placed with an
+HRTF panner, gets duller and more reverberant with distance, and gets a short echo when there is a roof overhead.
+Sound starts when you deploy; **M** mutes it.
+
+## Model credits
+
+The operative is built from Quaternius's **Universal Animation Library** (CC0 1.0, public domain). Details in
+`client/public/models/CREDITS.md`. To rebuild the model: `node client/scripts/build-models.mjs <source .gltf>`.
 
 ## Verification
 
@@ -158,6 +211,9 @@ pnpm build && pnpm --filter @neon/client e2e   # browser runs against the server
   win by extraction or the time limit, with kills, machines destroyed and core handoffs. Latest run: seed 1337
   extracted at 6:45, the other two went to time after many core handoffs; 70–106 kills and all 6 machines
   destroyed per match.
+- **Loadout and profile tests**: every attachment and cyberware has both a gain and a cost on every weapon and
+  class, the server rejects unknown items, and the profile survives save, load, export and import (a damaged
+  code is refused).
 - **Server test**: four real Colyseus clients join one room: same seed, squads as requested, 8 bots after staging,
   every input acknowledged in order, identical snapshots for all, bot takeover when a player leaves.
 - **Browser runs** (`?autotest`, against the real server): the player sprints, slides, jumps and grapples, then the
@@ -165,6 +221,11 @@ pnpm build && pnpm --filter @neon/client e2e   # browser runs against the server
   one match (one with 150 ± 50 ms of simulated lag): each must see the other 11 operatives at about 30 Hz, the
   roster must be 4 humans + 8 bots, prediction corrections must stay under 1 m, every client must have received
   identical world state at the same server ticks, and the server's bots must not clip, fall or stall.
+
+- **Milestone 4 checks**: the browser runs also confirm the rigged model loaded and that the HUD panels (now with
+  the radar) don't overlap at 1080p, 1440p and laptop size. `window.__neon.ragdolls()` reports each ragdoll's
+  height and how far its parts spread; in an offline match the bodies settled on the roof with every part within
+  0.65 m of the hips. The phone layout (844×390) was checked by screenshot.
 
 **FPS:** the autotest reports FPS but only enforces it with `MIN_FPS=60` (for example
 `MIN_FPS=60 GPU=1 pnpm --filter @neon/client e2e` on a machine with a GPU). Headless CI renders on the CPU

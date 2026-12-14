@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite preview --port 4173 --strictPort",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "echo 'client: no unit tests (see e2e)'",
+    "test": "vitest run",
     "e2e": "node e2e/run.mjs"
   },
   "dependencies": {
@@ -18,9 +18,14 @@
     "three": "0.180.0"
   },
   "devDependencies": {
+    "@gltf-transform/core": "4.5.1",
+    "@gltf-transform/extensions": "4.5.1",
+    "@gltf-transform/functions": "4.5.1",
     "@types/three": "0.180.0",
+    "meshoptimizer": "1.3.0",
     "playwright": "1.63.0",
     "typescript": "5.9.3",
-    "vite": "7.1.12"
+    "vite": "7.1.12",
+    "vitest": "3.2.4"
   }
 }

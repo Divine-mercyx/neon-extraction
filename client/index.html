@@ -23,6 +23,7 @@
       <div class="feed" id="killfeed"></div>
       <div class="news hidden" id="news"></div>
       <div id="markers"></div>
+      <div class="panel radar"><canvas id="radar"></canvas></div>
       <div class="panel bl">
         <div class="vitals"><div class="bar armor"><i id="armor-bar"></i></div><div class="bar hp"><i id="hp-bar"></i></div><span id="hp-text">--</span></div>
         <div class="row"><span class="k">SPD</span><span id="speed">0.0</span><span class="k">ALT</span><span id="alt">0</span><span class="k mv" id="mode">GROUND</span></div>
@@ -53,6 +54,7 @@
         <span><kbd>F</kbd> Interact</span>
         <span><kbd>G</kbd> Overclock</span>
         <span><kbd>[</kbd><kbd>]</kbd> Brightness</span>
+        <span><kbd>M</kbd> Sound</span>
         <span><kbd>H</kbd> Hide</span>
       </div>
       <div class="toast hidden" id="toast"></div>
@@ -61,7 +63,7 @@
     <div id="start">
       <div class="card">
         <h1>NEON EXTRACTION</h1>
-        <p class="sub">Milestone 3 · combat &amp; the Data Vault</p>
+        <p class="sub">Milestone 4 · realism &amp; progression</p>
         <p class="brief">The vault crashes at <b>0:30</b>. Decrypt it (hold <b class="kb">F</b>, 25 s), take the Data Core, and hold it in an extraction zone for 15 s once they open at <b>6:30</b>. The grid closes in from 5:30. The match ends at 8:00.</p>
         <ul class="touch-help">
           <li><b>Left stick</b> move · push to the rim to sprint</li>
@@ -77,9 +79,11 @@
           <li><b>Left mouse</b> fire · <b>R</b> reload · <b>1 / 2</b> rifle / Thumper launcher</li>
           <li><b>Q</b> class ability · <b>E / Right mouse</b> grapple</li>
           <li><b>F</b> decrypt the vault, take or pick up the core · <b>G</b> Overclock Surge</li>
+          <li><b>M</b> sound on/off · headphones recommended (3D audio)</li>
           <li>Four squads of three · empty slots are filled by AI operatives</li>
         </ul>
         <div class="controls"><button type="button" id="ctl-keys">Keyboard &amp; mouse</button><button type="button" id="ctl-touch">Touch controls</button></div>
+        <div class="arm-bar"><button type="button" id="armoury-btn">Armoury · <span id="credits">0</span> ¢</button><span class="arm-dirty hidden" id="arm-dirty">New loadout: <button type="button" id="arm-apply">redeploy now</button></span></div>
         <label class="bright">Brightness <input type="range" id="brightness" min="0.6" max="2.2" step="0.1" /> <span id="brightness-val"></span></label>
         <p class="go" id="go">Loading…</p>
       </div>

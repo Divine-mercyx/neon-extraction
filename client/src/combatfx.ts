@@ -2,6 +2,8 @@ import * as THREE from 'three';
 
 import type { CombatFx, Vec3, WeaponId } from '@neon/shared';
 
+import type { Avatar } from './avatar';
+
 /**
  * Short-lived combat effects: tracers, muzzle flashes, impact sparks, blasts and pulse rings. Everything is pooled
  * and drawn with additive, unlit materials so it reads at night and feeds the bloom pass.
@@ -18,6 +20,10 @@ export class CombatEffects {
   private readonly blastGeo = new THREE.SphereGeometry(1, 20, 14);
   private readonly ringGeo = new THREE.TorusGeometry(1, 0.06, 6, 48);
   private readonly light = new THREE.PointLight(0xffa040, 0, 30, 2);
+  private readonly casingGeo = new THREE.CylinderGeometry(0.006, 0.006, 0.03, 6);
+  private readonly brass = new THREE.MeshStandardMaterial({ color: 0xc9a14a, metalness: 1, roughness: 0.3 });
+  private readonly shell = new THREE.MeshStandardMaterial({ color: 0xb02020, metalness: 0.3, roughness: 0.5 });
+  private casings = 0;
 
   constructor(private readonly scene: THREE.Scene) {
     this.tracerGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 1], 3));
@@ -64,6 +70,35 @@ export class CombatEffects {
     this.add(m, 0.9, (k) => { m.scale.setScalar(0.5 + radius * k); (m.material as THREE.MeshBasicMaterial).opacity = 1 - k; });
   }
 
+  /**
+   * A spent casing thrown out of the ejection port to the operative's right, spinning, then bouncing on the floor
+   * they stand on and lying there a moment.
+   */
+  casing(av: Avatar, w: WeaponId) {
+    if (this.casings > 60) return;
+    const at = new THREE.Vector3();
+    if (!av.ejector(at)) return;
+    const yaw = av.root.rotation.y;
+    const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+    const v = right.multiplyScalar(1.6 + Math.random()).add(new THREE.Vector3(0, 2 + Math.random(), 0));
+    const spin = new THREE.Vector3(Math.random() * 30, Math.random() * 30, Math.random() * 30);
+    const m = new THREE.Mesh(this.casingGeo, w === 'breacher' ? this.shell : this.brass);
+    if (w === 'breacher') m.scale.set(2.6, 1.8, 2.6);
+    m.userData.shared = true;
+    m.position.copy(at);
+    const floor = av.root.position.y + 0.01;
+    let last = 0;
+    this.casings++;
+    this.add(m, 1.6, (k) => {
+      const dt = (k - last) * 1.6;
+      last = k;
+      v.y -= 9.8 * dt;
+      m.position.addScaledVector(v, dt);
+      if (m.position.y < floor) { m.position.y = floor; v.y = Math.abs(v.y) * 0.35; v.x *= 0.5; v.z *= 0.5; spin.multiplyScalar(0.5); }
+      m.rotation.x += spin.x * dt; m.rotation.y += spin.y * dt; m.rotation.z += spin.z * dt;
+    }, () => { this.casings--; });
+  }
+
   /** Server effects for this tick. Our own shots were already drawn when we fired, so they are skipped. */
   apply(list: CombatFx[], meId: number, colorOf: (charId: number) => number | undefined) {
     for (const f of list) {
@@ -83,7 +118,7 @@ export class CombatEffects {
       if (k >= 1) {
         this.scene.remove(l.obj);
         const m = (l.obj as THREE.Mesh).material as THREE.Material | undefined;
-        m?.dispose();
+        if (!l.obj.userData.shared) m?.dispose();
         (l as Live & { done?: () => void }).done?.();
         this.live.splice(i, 1);
       }

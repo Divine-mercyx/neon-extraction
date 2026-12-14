@@ -72,7 +72,7 @@ export class Gunner {
       this.yaw = move.yaw;
       this.pitch = move.pitch;
       // Top the magazine up between fights.
-      const w = WEAPONS[me.weapons[0]];
+      const w = me.defs[0];
       if (me.slot === 1 && this.time - this.lastGrenade > 1) out.weapon = 0;
       else if (!foe && me.ammo[0] < w.mag * 0.4 && me.reserve[0] > 0 && me.reloadLeft === 0) { this.reloadToggle = !this.reloadToggle; out.reload = this.reloadToggle; }
       return out;
@@ -123,7 +123,7 @@ export class Gunner {
     out.sprint = false;
 
     // Trigger.
-    const w = WEAPONS[me.weapons[weapon]];
+    const w = me.defs[weapon];
     const offYaw = Math.abs(angleDiff(wantYaw, this.yaw));
     const offPitch = Math.abs(wantPitch - this.pitch);
     const tol = Math.atan2(foe.kind === 'machine' ? 0.6 : 0.35, d) + 0.01;

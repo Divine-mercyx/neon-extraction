@@ -68,7 +68,7 @@ export function unpackInput(p: unknown): InputState | null {
 
 export type Phase = 'staging' | 'live' | 'results';
 
-export interface RosterSlot { slot: number; squad: SquadId; classId: ClassId; charId: number | null; name: string; bot: boolean }
+export interface RosterSlot { slot: number; squad: SquadId; classId: ClassId; charId: number | null; name: string; bot: boolean; skin?: string }
 export interface Roster { phase: Phase; stagingLeft: number; slots: RosterSlot[] }
 
 export interface Welcome { seed: number; slot: number; squad: SquadId; classId: ClassId; charId: number; tick: number }
@@ -97,6 +97,8 @@ export interface MyCombat {
   redeploy: number;
   hp: number;
   armor: number;
+  maxHp: number;
+  maxArmor: number;
   weapons: [WeaponId, WeaponId];
   slot: 0 | 1;
   ammo: [number, number];
@@ -109,6 +111,8 @@ export interface MyCombat {
   glitched: boolean;
   carrier: boolean;
   kills: number;
+  shots: number;
+  hits: number;
   deaths: number;
 }
 

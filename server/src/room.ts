@@ -1,6 +1,6 @@
 import { Room, type Client } from '@colyseus/core';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { CLASSES, Match, NET_RATE, SQUADS, STAGING_SECONDS, type ClassId, type SquadId } from '@neon/shared';
+import { CLASSES, Match, NET_RATE, parseLoadout, parseSkin, SQUADS, STAGING_SECONDS, type ClassId, type SquadId } from '@neon/shared';
 
 export interface RoomOptions { seed?: number; stagingSeconds?: number; debug?: boolean }
 
@@ -32,11 +32,13 @@ export class MatchRoom extends Room {
     this.setSimulationInterval(() => this.tick(), 1000 / NET_RATE);
   }
 
-  override onJoin(client: Client, options: { name?: unknown; squad?: unknown; classId?: unknown } = {}) {
+  override onJoin(client: Client, options: { name?: unknown; squad?: unknown; classId?: unknown; loadout?: unknown; skin?: unknown } = {}) {
     const slot = this.match.join({
       name: typeof options.name === 'string' ? options.name : undefined,
       squad: SQUADS.includes(options.squad as SquadId) ? (options.squad as SquadId) : undefined,
       classId: typeof options.classId === 'string' && options.classId in CLASSES ? (options.classId as ClassId) : undefined,
+      loadout: parseLoadout(options.loadout),
+      skin: parseSkin(options.skin),
     });
     if (slot === null) throw new Error('match is full');
     this.slots.set(client.sessionId, slot);

@@ -2,7 +2,8 @@ import type RAPIER_NS from '@dimforge/rapier3d-compat';
 
 import { Bot } from './bot';
 import { CLASS_PRIMARY, Combat, feet, type Fighter } from './combat';
-import { FEET_OFFSET, SQUADS, type ClassId, type SquadId } from './constants';
+import { NO_LOADOUT, SKIN_IDS, type Loadout, type SkinId } from './loadout';
+import { CLASSES, FEET_OFFSET, SQUADS, type ClassId, type SquadId } from './constants';
 import { EVENT, VaultEvent } from './event';
 import { Gunner } from './gunner';
 import { generateMap, type GameMap } from './map';
@@ -24,7 +25,7 @@ import { v3, type Vec3 } from './vec';
  * bot. A player joining a live match takes over a bot's operative; a player leaving hands theirs back to a bot.
  */
 export interface MatchOptions { seed?: number; stagingSeconds?: number; resultsSeconds?: number }
-export interface JoinOptions { name?: string; squad?: SquadId; classId?: ClassId }
+export interface JoinOptions { name?: string; squad?: SquadId; classId?: ClassId; loadout?: Loadout; skin?: SkinId }
 
 const SLOT_CLASSES: ClassId[] = ['enforcer', 'netrunner', 'ghost'];
 /** Inputs a client may bank (0.5 s): enough to ride out jitter, not enough to speed-hack. */
@@ -38,6 +39,8 @@ interface Slot {
   squad: SquadId;
   squadIndex: number;
   classId: ClassId;
+  loadout: Loadout;
+  skin: SkinId;
   occupant: Occupant;
   name: string;
   char: Character | null;
@@ -91,7 +94,7 @@ export class Match {
     let i = 0;
     for (const squad of SQUADS) {
       for (let k = 0; k < 3; k++) {
-        this.slots.push({ index: i++, squad, squadIndex: k, classId: SLOT_CLASSES[k]!, occupant: 'empty', name: '', char: null, fighter: null, bot: null, gunner: null, queue: [], nextSeq: 0, lastSeq: -1, tokens: 0, lastInput: idleInput(), dropped: 0, applied: 0 });
+        this.slots.push({ index: i++, squad, squadIndex: k, classId: SLOT_CLASSES[k]!, loadout: NO_LOADOUT, skin: SKIN_IDS[(i * 3) % SKIN_IDS.length]!, occupant: 'empty', name: '', char: null, fighter: null, bot: null, gunner: null, queue: [], nextSeq: 0, lastSeq: -1, tokens: 0, lastInput: idleInput(), dropped: 0, applied: 0 });
       }
     }
     // Objectives for M2 are the three central landmarks and the roofs around them (the vault lands on one in M3).
@@ -116,7 +119,9 @@ export class Match {
     pick.occupant = 'human';
     pick.name = (opts.name ?? '').slice(0, 16) || `Operative ${pick.index + 1}`;
     if (opts.classId && SLOT_CLASSES.includes(opts.classId)) pick.classId = opts.classId;
-    if (pick.char) this.combat.refit(pick.fighter!, pick.classId, CLASS_PRIMARY[pick.classId]);
+    pick.loadout = opts.loadout ?? NO_LOADOUT;
+    pick.skin = opts.skin ?? 'standard';
+    if (pick.char) this.combat.refit(pick.fighter!, pick.classId, CLASS_PRIMARY[pick.classId], pick.loadout);
     else pick.char = this.spawn(pick);
     pick.bot = null;
     pick.gunner = null;
@@ -256,9 +261,9 @@ export class Match {
 
   private myCombat(f: Fighter): MyCombat {
     return {
-      alive: f.alive, redeploy: f.alive ? 0 : Math.max(0, f.redeployAt - this.combat.time), hp: f.hp, armor: f.armor, weapons: f.weapons, slot: f.slot,
+      alive: f.alive, redeploy: f.alive ? 0 : Math.max(0, f.redeployAt - this.combat.time), hp: f.hp, armor: f.armor, maxHp: CLASSES[f.classId].hp, maxArmor: f.maxArmor, weapons: f.weapons, slot: f.slot,
       ammo: f.ammo, reserve: f.reserve, reload: f.reloadLeft, charge: f.chargeLeft, ability: f.abilityLeft, cooldown: f.abilityCooldown,
-      glitched: this.combat.time < f.glitchedUntil, carrier: this.event?.carrier === f, kills: f.stats.kills, deaths: f.stats.deaths,
+      glitched: this.combat.time < f.glitchedUntil, carrier: this.event?.carrier === f, kills: f.stats.kills, deaths: f.stats.deaths, shots: f.stats.shots, hits: f.stats.hits,
     };
   }
 
@@ -287,7 +292,7 @@ export class Match {
     return {
       phase: this.phase,
       stagingLeft: this.phase === 'staging' ? Math.max(0, (this.stagingTicks - this.tick) / NET_RATE) : 0,
-      slots: this.slots.map((s) => ({ slot: s.index, squad: s.squad, classId: s.classId, charId: s.char?.id ?? null, name: s.name, bot: s.occupant === 'bot' })),
+      slots: this.slots.map((s) => ({ slot: s.index, squad: s.squad, classId: s.classId, charId: s.char?.id ?? null, name: s.name, bot: s.occupant === 'bot', skin: s.skin })),
     };
   }
 
@@ -332,7 +337,7 @@ export class Match {
   private spawn(s: Slot): Character {
     const sp = this.map.spawns.find((x) => x.squad === s.squad)!;
     const c = this.sim.addCharacter(sp.points[s.squadIndex]!, s.classId);
-    s.fighter = this.combat.add(c, s.squad);
+    s.fighter = this.combat.add(c, s.squad, CLASS_PRIMARY[s.classId], s.loadout);
     return c;
   }
 

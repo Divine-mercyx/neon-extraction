@@ -7,6 +7,7 @@ export * from './nav';
 export * from './bot';
 export * from './net';
 export * from './combat';
+export * from './loadout';
 export * from './event';
 export * from './gunner';
 export * from './match';

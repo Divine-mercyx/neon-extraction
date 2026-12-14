@@ -2,6 +2,7 @@ import { CAPSULE_RADIUS, CLASSES, EYE_HEIGHT, FEET_OFFSET, GRAVITY, type ClassId
 import type { Rng } from './rng';
 import type { Character, InputState, Sim } from './sim';
 import { aimDir, v3, type Vec3 } from './vec';
+import { applyAttachment, cyberMods, isSuppressed, NO_LOADOUT, type Loadout } from './loadout';
 
 /**
  * Milestone 3 combat, run by the server (and the in-page offline match): health and armour, the five weapons,
@@ -102,6 +103,10 @@ const BODY = { from: 0.45, to: 1.05, r: CAPSULE_RADIUS + 0.05 };
 
 export interface Fighter {
   char: Character;
+  loadout: Loadout;
+  /** Weapon stats in use: the primary with its attachment applied, and the Thumper. */
+  defs: [WeaponDef, WeaponDef];
+  maxArmor: number;
   squad: SquadId;
   classId: ClassId;
   hp: number;
@@ -147,7 +152,7 @@ export interface Grenade { id: number; owner: number; squad: SquadId; pos: Vec3;
 
 /** Things that happened this tick, for the clients' effects and the kill feed. */
 export type CombatFx =
-  | { k: 'shot'; by: number; w: WeaponId; from: Vec3; to: Vec3; hit: 'none' | 'world' | 'body' | 'head' | 'target' | 'shield' }
+  | { k: 'shot'; by: number; w: WeaponId; from: Vec3; to: Vec3; hit: 'none' | 'world' | 'body' | 'head' | 'target' | 'shield'; sup?: 1 }
   | { k: 'boom'; at: Vec3; r: number }
   | { k: 'kill'; by: number | null; victim: number; w: WeaponId | 'grid' | 'pve' | 'blast'; head: boolean }
   | { k: 'hurt'; victim: number; by: number | null; amount: number; from: Vec3 }
@@ -172,12 +177,14 @@ export class Combat {
 
   constructor(private readonly sim: Sim, private readonly r: Rng, private readonly tickRate: number) {}
 
-  add(char: Character, squad: SquadId, primary: WeaponId = CLASS_PRIMARY[char.classId]): Fighter {
+  add(char: Character, squad: SquadId, primary: WeaponId = CLASS_PRIMARY[char.classId], loadout: Loadout = NO_LOADOUT): Fighter {
     const cls = CLASSES[char.classId];
     const weapons: [WeaponId, WeaponId] = [primary, 'thumper'];
+    const defs: [WeaponDef, WeaponDef] = [applyAttachment(WEAPONS[primary], loadout.attachment), WEAPONS.thumper];
+    const maxArmor = Math.max(0, cls.armor + cyberMods(loadout.cyberware).armor);
     const f: Fighter = {
-      char, squad, classId: char.classId, hp: cls.hp, armor: cls.armor, alive: true, redeployAt: 0,
-      weapons, slot: 0, ammo: [WEAPONS[primary].mag, 1], reserve: [WEAPONS[primary].reserve, WEAPONS.thumper.reserve],
+      char, loadout, defs, maxArmor, squad, classId: char.classId, hp: cls.hp, armor: maxArmor, alive: true, redeployAt: 0,
+      weapons, slot: 0, ammo: [defs[0].mag, 1], reserve: [defs[0].reserve, WEAPONS.thumper.reserve],
       reloadLeft: 0, fireCooldown: 0, chargeLeft: 0, bloom: 0, abilityLeft: 0, abilityCooldown: 0, aimYaw: 0, aimPitch: 0,
       glitchedUntil: 0, revealedUntil: 0, lastDamageAt: -99, lastAttacker: null, moving: false,
       prev: { fire: false, reload: false, ability: false, weapon: 0 },
@@ -190,10 +197,13 @@ export class Combat {
   remove(charId: number) { this.fighters.delete(charId); }
 
   /** Switch a fighter's class or primary (a player taking over a slot, or choosing a loadout) and refill it. */
-  refit(f: Fighter, classId: ClassId, primary: WeaponId) {
+  refit(f: Fighter, classId: ClassId, primary: WeaponId, loadout: Loadout = NO_LOADOUT) {
     f.classId = classId;
     f.char.classId = classId;
     f.weapons = [primary, 'thumper'];
+    f.loadout = loadout;
+    f.defs = [applyAttachment(WEAPONS[primary], loadout.attachment), WEAPONS.thumper];
+    f.maxArmor = Math.max(0, CLASSES[classId].armor + cyberMods(loadout.cyberware).armor);
     this.refill(f);
   }
 
@@ -210,9 +220,9 @@ export class Combat {
   private refill(f: Fighter) {
     const cls = CLASSES[f.classId];
     f.hp = cls.hp;
-    f.armor = cls.armor;
-    f.ammo = [WEAPONS[f.weapons[0]].mag, 1];
-    f.reserve = [WEAPONS[f.weapons[0]].reserve, WEAPONS.thumper.reserve];
+    f.armor = f.maxArmor;
+    f.ammo = [f.defs[0].mag, 1];
+    f.reserve = [f.defs[0].reserve, WEAPONS.thumper.reserve];
     f.slot = 0;
     f.reloadLeft = f.fireCooldown = f.chargeLeft = f.bloom = 0;
     f.abilityLeft = 0;
@@ -269,7 +279,7 @@ export class Combat {
     f.abilityCooldown = Math.max(0, f.abilityCooldown - dt);
     if (f.abilityLeft > 0) {
       f.abilityLeft = Math.max(0, f.abilityLeft - dt);
-      if (f.abilityLeft === 0) f.abilityCooldown = ABILITIES[f.classId].cooldown;
+      if (f.abilityLeft === 0) f.abilityCooldown = this.cooldownOf(f);
     }
 
     if (slotChanged && (input.weapon === 0 || input.weapon === 1) && input.weapon !== f.slot) {
@@ -278,7 +288,7 @@ export class Combat {
       f.chargeLeft = 0;
       f.fireCooldown = Math.max(f.fireCooldown, 0.35); // raise the weapon
     }
-    const w = WEAPONS[f.weapons[f.slot]];
+    const w = f.defs[f.slot];
 
     if (f.reloadLeft > 0) {
       f.reloadLeft -= dt;
@@ -308,6 +318,9 @@ export class Combat {
     if (input.fire && f.fireCooldown === 0) this.fire(f, w, input, viewTick);
   }
 
+  /** Ability cooldown with the operative's implant applied. */
+  cooldownOf(f: Fighter) { return ABILITIES[f.classId].cooldown * cyberMods(f.loadout.cyberware).cooldown; }
+
   private useAbility(f: Fighter) {
     const a = ABILITIES[f.classId];
     if (f.classId === 'netrunner') {
@@ -318,7 +331,7 @@ export class Combat {
       }
       this.onBreach?.(f);
       this.fx.push({ k: 'pulse', by: f.char.id, at: feet(f.char) });
-      f.abilityCooldown = a.cooldown;
+      f.abilityCooldown = this.cooldownOf(f);
     } else {
       f.abilityLeft = a.duration;
     }
@@ -328,7 +341,7 @@ export class Combat {
     f.fireCooldown = 60 / w.rpm;
     f.ammo[f.slot]--;
     f.stats.shots++;
-    if (f.classId === 'ghost' && f.abilityLeft > 0) { f.abilityLeft = 0; f.abilityCooldown = ABILITIES.ghost.cooldown; } // firing breaks the cloak
+    if (f.classId === 'ghost' && f.abilityLeft > 0) { f.abilityLeft = 0; f.abilityCooldown = this.cooldownOf(f); } // firing breaks the cloak
     const eye = muzzleOf(f.char, input.yaw);
     if (w.kind === 'projectile') {
       const s = w.splash!;
@@ -346,7 +359,7 @@ export class Combat {
       const r = this.trace(f, w, eye, dir, viewTick);
       if (r.hit === 'body' || r.hit === 'head' || r.hit === 'target') hitAny = true;
       // One tracer per trigger pull is plenty for the shotgun.
-      if (p === 0 || w.pellets === 1) this.fx.push({ k: 'shot', by: f.char.id, w: f.weapons[f.slot], from: eye, to: r.end, hit: r.hit });
+      if (p === 0 || w.pellets === 1) this.fx.push({ k: 'shot', by: f.char.id, w: f.weapons[f.slot], from: eye, to: r.end, hit: r.hit, ...(f.slot === 0 && isSuppressed(f.loadout) ? { sup: 1 as const } : {}) });
     }
     if (hitAny) f.stats.hits++;
   }
@@ -409,6 +422,7 @@ export class Combat {
   damage(v: Fighter, amount: number, penetration: number, by: Fighter | null, from: Vec3, w: WeaponId | 'grid' | 'pve' | 'blast', head: boolean, explosive: boolean) {
     if (!v.alive || amount <= 0) return;
     if (explosive && v.classId === 'enforcer') amount *= ENFORCER_EXPLOSIVE;
+    if (explosive) amount *= cyberMods(v.loadout.cyberware).blast;
     const absorbed = Math.min(v.armor, amount * (1 - penetration));
     v.armor -= absorbed;
     v.hp -= amount - absorbed;
@@ -554,7 +568,7 @@ export class Combat {
 
   /** Break a Ghost's cloak (drone spotlight). */
   uncloak(f: Fighter) {
-    if (f.classId === 'ghost' && f.abilityLeft > 0) { f.abilityLeft = 0; f.abilityCooldown = ABILITIES.ghost.cooldown; }
+    if (f.classId === 'ghost' && f.abilityLeft > 0) { f.abilityLeft = 0; f.abilityCooldown = this.cooldownOf(f); }
   }
 }
 

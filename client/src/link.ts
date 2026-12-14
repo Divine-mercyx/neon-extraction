@@ -1,7 +1,7 @@
 import { Client } from '@colyseus/sdk';
 import RAPIER from '@dimforge/rapier3d-compat';
 
-import { Match, NET_RATE, ROOM_NAME, type ClassId, type InputBatch, type Roster, type Snapshot, type SquadId, type Welcome } from '@neon/shared';
+import { Match, NET_RATE, ROOM_NAME, type ClassId, type InputBatch, type Loadout, type Roster, type SkinId, type Snapshot, type SquadId, type Welcome } from '@neon/shared';
 
 /**
  * The client's connection to a match. `online` talks to the Colyseus server; `offline` runs the same shared Match in
@@ -24,7 +24,7 @@ export interface GameLink {
   close(): void;
 }
 
-export interface JoinOptions { name?: string; squad?: SquadId; classId?: ClassId }
+export interface JoinOptions { name?: string; squad?: SquadId; classId?: ClassId; loadout?: Loadout; skin?: SkinId }
 
 export function serverUrl(params: URLSearchParams): string {
   const fromQuery = params.get('server');

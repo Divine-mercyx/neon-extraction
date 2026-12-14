@@ -125,6 +125,7 @@ try {
       if (s.playerGrappleTicks === 0) problems.push('the player never grappled');
       if (s.playerSlideTicks === 0) problems.push('the player never slid');
       if (s.corrections > 0) problems.push(`${s.corrections} prediction corrections on a clean connection`);
+      if (!state.rigged) problems.push('the rigged operative model did not load');
       if (hud.hits.length || hud.offscreen.length) problems.push(`HUD overlap ${JSON.stringify(hud)}`);
       results.visual.push({ viewport: vp.name, ...s, consoleErrors: errors, hud });
       report(problems.length === 0, vp.name, s, problems);

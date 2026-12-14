@@ -75,6 +75,15 @@ export class CombatHud {
     }
   }
 
+  /** A one-line notice in the news strip. */
+  toast(text: string) {
+    this.news.textContent = text.toUpperCase();
+    this.news.classList.remove('hidden');
+    this.news.style.animation = 'none';
+    void this.news.offsetWidth;
+    this.news.style.animation = '';
+  }
+
   private label(id: number) {
     const n = this.names.get(id);
     return n ? `<b style="color:${SQUAD_CSS[n.squad]}">${esc(n.name)}</b>` : '<b>?</b>';
@@ -83,7 +92,7 @@ export class CombatHud {
   update(dt: number, c: MyCombat | null | undefined, w: WorldState | null | undefined, camera: THREE.Camera) {
     // Vitals and weapon.
     if (c) {
-      const max = { hp: { enforcer: 150, netrunner: 110, ghost: 100 }[this.classId], armor: { enforcer: 50, netrunner: 25, ghost: 25 }[this.classId] };
+      const max = { hp: c.maxHp, armor: Math.max(1, c.maxArmor) };
       this.hp.style.width = `${(100 * Math.max(0, c.hp)) / max.hp}%`;
       this.armor.style.width = `${(100 * Math.max(0, c.armor)) / max.armor}%`;
       this.hp.classList.toggle('low', c.hp / max.hp < 0.35);
@@ -96,7 +105,7 @@ export class CombatHud {
       this.reserve.textContent = `/ ${c.reserve[c.slot]}`;
       this.slots.innerHTML = c.weapons.map((x, i) => `<span class="${i === c.slot ? 'on' : ''}"><kbd>${i + 1}</kbd>${WEAPONS[x].name.split(' ')[0]!.toUpperCase()}</span>`).join('');
       const a = ABILITIES[this.classId];
-      const k = c.ability > 0 ? 0 : c.cooldown / a.cooldown;
+      const k = c.ability > 0 ? 0 : Math.min(1, c.cooldown / a.cooldown);
       this.abilityRing.style.strokeDashoffset = String(94.25 * k);
       this.abilityRing.style.stroke = c.ability > 0 ? '#ff2bd6' : k > 0 ? '#5a6b78' : '#39ff88';
       this.glitch.classList.toggle('on', c.glitched);
@@ -141,11 +150,7 @@ export class CombatHud {
       const key = latest ? `${latest.t}:${latest.text}` : '';
       if (key && key !== this.lastNews) {
         this.lastNews = key;
-        this.news.textContent = latest!.text.toUpperCase();
-        this.news.classList.remove('hidden');
-        this.news.style.animation = 'none';
-        void this.news.offsetWidth;
-        this.news.style.animation = '';
+        this.toast(latest!.text);
       }
       this.markersFor(w, camera);
       this.resultsFor(w);
@@ -184,15 +189,19 @@ export class CombatHud {
     });
   }
 
+  private earnedLine = '';
+  /** Credits paid out for the match that just ended, shown on the results screen. */
+  earned(credits: number) { this.earnedLine = `<p class="earned">+${credits} ¢ CREDITS · SPEND THEM IN THE ARMOURY</p>`; }
+
   private resultsFor(w: WorldState) {
     const show = w.results > 0;
     this.results.classList.toggle('hidden', !show);
-    if (!show) { this.resultsShown = false; return; }
+    if (!show) { this.resultsShown = false; this.earnedLine = ''; return; }
     const ranked = SQUADS.map((s) => ({ s, score: w.scores[s] })).sort((a, b) => b.score - a.score);
     const head = w.winner ? `<h2 style="color:${SQUAD_CSS[w.winner]}">${w.winner.toUpperCase()} EXTRACTED THE DATA CORE</h2>` : '<h2>NO EXTRACTION</h2>';
     const mine = w.winner === this.squad ? '<p class="win">MISSION SUCCESS</p>' : '<p class="lose">MISSION FAILED</p>';
     const rows = ranked.map((r, i) => `<div class="${r.s === this.squad ? 'me' : ''}"><span>${i + 1}</span><b style="color:${SQUAD_CSS[r.s]}">${r.s.toUpperCase()}</b><span>${r.score}</span></div>`).join('');
-    const html = `${head}${mine}<div class="standings">${rows}</div><p class="next">NEXT MATCH IN ${Math.ceil(w.results)}</p>`;
+    const html = `${head}${mine}<div class="standings">${rows}</div>${this.earnedLine}<p class="next">NEXT MATCH IN ${Math.ceil(w.results)}</p>`;
     if (!this.resultsShown || this.results.dataset.html !== html) { this.results.innerHTML = html; this.results.dataset.html = html; }
     this.resultsShown = true;
   }
